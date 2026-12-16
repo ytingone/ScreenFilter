@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace 'com.cjyyxn.screenfilter'
-    compileSdk 33
+    compileSdk 37
 
     defaultConfig {
         applicationId "com.cjyyxn.screenfilter"
@@ -33,12 +33,12 @@ android {
         release {
             minifyEnabled false
             signingConfig signingConfigs.release
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             minifyEnabled false
             signingConfig signingConfigs.release
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
