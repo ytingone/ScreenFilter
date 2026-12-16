@@ -8,7 +8,7 @@ android {
 
     defaultConfig {
         applicationId "com.cjyyxn.screenfilter"
-        minSdk 23
+        minSdk 29
         targetSdk 33
         versionCode 7
         versionName "1.6"
@@ -21,23 +21,13 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
-    signingConfigs {
-        release {
-            keyAlias 'key0'
-            keyPassword 'cjykey'
-            storeFile file('cjy.jks')
-            storePassword 'cjyyxn'
-        }
-    }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             minifyEnabled false
-            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
