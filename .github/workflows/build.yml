@@ -33,8 +33,12 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;$BUILD_TOOLS"
+
       - name: Build, test and lint
-        run: ./gradlew --no-daemon build
+        run: ./gradlew --no-daemon --max-workers=2 build
 
       - name: Upload test and lint reports on failure
         if: failure()
@@ -101,6 +105,10 @@ jobs:
     env:
       APK: screenfilter-${{ github.ref_name }}.apk
     steps:
+      - name: Install Android signing tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-apk
