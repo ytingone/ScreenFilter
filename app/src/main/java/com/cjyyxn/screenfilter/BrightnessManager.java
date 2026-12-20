@@ -2,12 +2,13 @@ package com.cjyyxn.screenfilter;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
 
+import com.cjyyxn.screenfilter.utils.TimerControl;
+
 import java.util.ArrayList;
-import java.util.Timer;
-import java.util.TimerTask;
 
 /**
  * 2 * 2 * 5 一共 20 种状态；
@@ -16,6 +17,8 @@ import java.util.TimerTask;
 public class BrightnessManager {
 
     Context context;
+    private final TimerControl timer = new TimerControl(this::tick);
+    private boolean stopped;
 
     private float currentLight;
     private boolean isLightChanged;
@@ -30,10 +33,12 @@ public class BrightnessManager {
         intelligentBrightnessState = IntelligentBrightnessState.SMOOTH_LIGHT;
         currentLight = GlobalStatus.light;
         isLightChanged = true;
-        currentSystemBrightness = GlobalStatus.getSystemBrightness();
+        currentSystemBrightness = GlobalStatus.getRequestedBrightness();
         isSystemBrightnessChanged = true;
-//        brightnessManageLoop();
-        addTimer();
+    }
+
+    void start() {
+        timer.start(0, 200);
     }
 
     public float calculateBrightnessByLight(float light) {
@@ -66,21 +71,18 @@ public class BrightnessManager {
      * 当屏幕滤镜模式开时，调用屏幕滤镜设置亮度
      */
     public void setBrightness(float brightness) {
-        if (GlobalStatus.getFilterOpacity() < 0f) {
-            return;
-        }
-
         // 实际亮度 = 硬件亮度 * ( 1 - 不透明度 )^2
         // 不透明度 = 1 - sqrt( 实际亮度 / 硬件亮度 )
 
         float sb;
         float fo;
 
-        if (brightness > AppConfig.getMinHardwareBrightness()) {
+        float minimum = GlobalStatus.sliderToLinear(AppConfig.getMinHardwareBrightness());
+        if (brightness >= minimum) {
             sb = brightness;
             fo = 0;
         } else {
-            sb = AppConfig.getMinHardwareBrightness();
+            sb = minimum;
             fo = 1f - (float) Math.sqrt(Math.max(0f, brightness / sb));
 
             if (fo > AppConfig.getMaxFilterOpacity()) {
@@ -102,39 +104,37 @@ public class BrightnessManager {
         GlobalStatus.setFilterOpacity(fo);
     }
 
-    private void addTimer() {
-        Timer timer = new Timer();
-        TimerTask task = new TimerTask() {
-            @Override
-            public void run() {
+    // 等正在执行的调节结束后再恢复亮度，已出队的任务也不能重新托高亮度。
+    synchronized void stop() {
+        stopped = true;
+        timer.stop();
+    }
 
-                if (AppConfig.isTempControlMode()) {
-                    return;
-                }
+    private synchronized void tick() {
+        if (stopped || AppConfig.isTempControlMode()) {
+            return;
+        }
 
-                if (Float.compare(currentSystemBrightness, GlobalStatus.getSystemBrightness()) != 0) {
-                    // 说明用户调整了状态栏的亮度条
-                    Log.d("ccjy", String.format("使用者修改系统亮度条为 %.1f %%", GlobalStatus.getSystemBrightness() * 100));
-                    isSystemBrightnessChanged = true;
-                    currentSystemBrightness = GlobalStatus.getSystemBrightness();
-                }
+        float requested = GlobalStatus.getRequestedBrightness();
+        if (Float.compare(currentSystemBrightness, requested) != 0) {
+            // 说明用户调整了状态栏的亮度条
+            Log.d("ccjy", String.format("使用者修改系统亮度条为 %.1f %%", requested * 100));
+            isSystemBrightnessChanged = true;
+            currentSystemBrightness = requested;
+        }
 
-                if (Float.compare(currentLight, GlobalStatus.light) != 0) {
-                    // 传感器检测的光照改变
-                    isLightChanged = true;
-                    currentLight = GlobalStatus.light;
-                }
+        if (Float.compare(currentLight, GlobalStatus.light) != 0) {
+            // 传感器检测的光照改变
+            isLightChanged = true;
+            currentLight = GlobalStatus.light;
+        }
 
-                if (AppConfig.isFilterOpenMode()) {
-                    brightnessManageLoop();
-                }
+        if (AppConfig.isFilterOpenMode()) {
+            brightnessManageLoop();
+        }
 
-                isSystemBrightnessChanged = false;
-                isLightChanged = false;
-            }
-        };
-
-        timer.schedule(task, 0, 200);
+        isSystemBrightnessChanged = false;
+        isLightChanged = false;
     }
 
 
@@ -156,7 +156,7 @@ public class BrightnessManager {
                         // 与自动调节相反
                         float btoler_high = bset + AppConfig.getBrightnessAdjustmentDecreaseTolerance();
                         float btoler_low = bset - AppConfig.getBrightnessAdjustmentIncreaseTolerance();
-                        float userb = currentSystemBrightness;
+                        float userb = GlobalStatus.sliderToLinear(currentSystemBrightness);
                         if (userb < btoler_low) {
                             // 用户调节亮度过低
                             keepenBrightness = bset - (bset - btoler_low) * AppConfig.BRIGHTNESS_ADJUSTMENT_FACTOR;
@@ -177,18 +177,25 @@ public class BrightnessManager {
                         }
                     }
 
-                    if ((GlobalStatus.light < AppConfig.getLowLightThreshold()) && (GlobalStatus.getSystemBrightnessProgress() <= 1)) {
+                    if (GlobalStatus.light < AppConfig.getLowLightThreshold()
+                            && GlobalStatus.getRequestedBrightnessProgress() <= AppConfig.MIN_SCREEN_BRIGHTNESS) {
                         // 暗光模式
                         keepenBrightness = 0f;
                     }
 
                     GlobalStatus.openFilter();
-                    GlobalStatus.setBrightness(keepenBrightness);
-                    GlobalStatus.setSystemBrightnessProgressByBrightness(keepenBrightness);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                        float slider = GlobalStatus.linearToSlider(keepenBrightness);
+                        GlobalStatus.setSystemBrightnessProgressByBrightness(slider);
+                        GlobalStatus.setSliderBrightness(slider);
+                    } else {
+                        setBrightness(keepenBrightness);
+                        GlobalStatus.setSystemBrightnessProgressByBrightness(keepenBrightness);
+                    }
 
                     if (GlobalStatus.light > AppConfig.getHighLightThreshold()) {
                         // 光照过高，转到系统自动亮度
-                        GlobalStatus.closeFilter();
+                        GlobalStatus.closeFilter(false);
                         openSystemAutoBrightnessMode();
                         intelligentBrightnessState = IntelligentBrightnessState.HIGH_LIGHT;
                     } else {
@@ -213,25 +220,31 @@ public class BrightnessManager {
         } else {
             // 智能亮度关
 
-            keepenBrightness = GlobalStatus.getSystemBrightness();
+            float slider = currentSystemBrightness;
 
             if (GlobalStatus.light > AppConfig.getHighLightThreshold()) {
                 // 阳光模式
-                // 开启自动亮度
-                GlobalStatus.closeFilter();
+                // 交给系统自动亮度，不恢复滤镜下的低亮度。
+                GlobalStatus.closeFilter(false);
                 openSystemAutoBrightnessMode();
+                return;
             } else {
                 // 关闭自动亮度
                 closeSystemAutoBrightnessMode();
                 GlobalStatus.openFilter();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                    slider = GlobalStatus.refreshManualBrightness();
+                }
             }
 
-            if ((GlobalStatus.light < AppConfig.getLowLightThreshold()) && (GlobalStatus.getSystemBrightnessProgress() <= 1)) {
+            if (GlobalStatus.light < AppConfig.getLowLightThreshold()
+                    && GlobalStatus.getRequestedBrightnessProgress() <= AppConfig.MIN_SCREEN_BRIGHTNESS) {
                 // 暗光模式
-                keepenBrightness = 0f;
+                slider = 0f;
             }
 
-            GlobalStatus.setBrightness(keepenBrightness);
+            keepenBrightness = GlobalStatus.sliderToLinear(slider);
+            GlobalStatus.setSliderBrightness(slider);
         }
     }
 

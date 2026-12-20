@@ -133,8 +133,9 @@ public class DebugActivity extends AppCompatActivity {
                         GlobalStatus.light, GlobalStatus.getBrightness() * 100
                 ));
                 tv_debug_run_info.append(String.format(
-                        "\n当前系统亮度条 int 值 %d, 系统亮度 %.2f %%",
-                        GlobalStatus.getSystemBrightnessProgress(), GlobalStatus.getSystemBrightness() * 100
+                        "\n系统亮度条进度 %d/%d, 系统亮度 %.2f %%",
+                        GlobalStatus.getSystemBrightnessProgress(), AppConfig.SETTING_SCREEN_BRIGHTNESS,
+                        GlobalStatus.getSystemBrightness() * 100
                 ));
                 tv_debug_run_info.append(String.format(
                         "\n当前滤镜亮度 %.2f %%, 滤镜不透明度 %.2f %%",

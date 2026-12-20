@@ -7,9 +7,12 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.annotation.SuppressLint;
 import android.graphics.Path;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+
+import androidx.annotation.RequiresApi;
 
 @SuppressLint("StaticFieldLeak")
 public class GlobalStatus {
@@ -28,6 +31,9 @@ public class GlobalStatus {
      * Global 初始化
      */
     public static void init(AppAccessibilityService a) {
+        if (appAccessibilityService != null) {
+            disconnect(appAccessibilityService);
+        }
         appAccessibilityService = a;
         filterViewManager = new FilterViewManager(a);
         brightnessManager = new BrightnessManager(a);
@@ -35,6 +41,19 @@ public class GlobalStatus {
         if (AppConfig.isFilterOpenMode()) {
             openFilter();
         }
+        brightnessManager.start();
+    }
+
+    static void disconnect(AppAccessibilityService service) {
+        if (appAccessibilityService != service) {
+            return;
+        }
+        brightnessManager.stop();
+        service.releaseMinimumBrightness(service.isReady());
+        filterViewManager.dispose();
+        brightnessManager = null;
+        filterViewManager = null;
+        appAccessibilityService = null;
     }
 
     /**
@@ -52,19 +71,32 @@ public class GlobalStatus {
     }
 
     public static void openFilter() {
-        if (isReady() && filterViewManager.getHardwareBrightness() < 0f) {
+        if (isReady()) {
             filterViewManager.open();
         }
     }
 
     public static void closeFilter() {
-        if (isReady() && filterViewManager.getHardwareBrightness() >= 0) {
-            filterViewManager.close();
+        BrightnessManager manager = brightnessManager;
+        if (manager == null) {
+            return;
+        }
+        // 等当前 tick 完成亮度写入和窗口任务排队，再恢复亮度并关闭窗口。
+        synchronized (manager) {
+            closeFilter(true);
         }
     }
 
+    static void closeFilter(boolean restoreBrightness) {
+        if (!isReady()) {
+            return;
+        }
+        appAccessibilityService.releaseMinimumBrightness(restoreBrightness);
+        filterViewManager.close();
+    }
+
     public static float calculateBrightnessByLight(float light) {
-        return brightnessManager.calculateBrightnessByLight(light);
+        return brightnessManager != null ? brightnessManager.calculateBrightnessByLight(light) : 0f;
     }
 
     /**
@@ -98,6 +130,12 @@ public class GlobalStatus {
      */
     public static float getHardwareBrightness() {
         if (filterViewManager != null) {
+            if (filterViewManager.followsSystemBrightness()) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) {
+                    return Math.max(0, appAccessibilityService.getSystemBrightnessProgress() - 1) / 254f;
+                }
+                return sliderToLinear(getSystemBrightness());
+            }
             return filterViewManager.getHardwareBrightness();
         } else {
             return -2f;
@@ -139,6 +177,31 @@ public class GlobalStatus {
         }
     }
 
+    // 系统亮度被托到硬件下限时，保留用户要求的较低亮度。
+    public static int getRequestedBrightnessProgress() {
+        return isReady() ? appAccessibilityService.getRequestedBrightnessProgress() : 0;
+    }
+
+    public static float getRequestedBrightness() {
+        return (float) getRequestedBrightnessProgress() / AppConfig.SETTING_SCREEN_BRIGHTNESS;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    static float refreshManualBrightness() {
+        return isReady() ? (float) appAccessibilityService.refreshManualBrightnessProgress()
+                / AppConfig.SETTING_SCREEN_BRIGHTNESS : 0f;
+    }
+
+    static float sliderToLinear(float slider) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                ? BrightnessFloor.toLinear(slider) : slider;
+    }
+
+    static float linearToSlider(float brightness) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                ? BrightnessFloor.toSlider(brightness) : brightness;
+    }
+
     /**
      * 设置系统亮度条
      * 与 AppConfig.SETTING_SCREEN_BRIGHTNESS 有关
@@ -151,7 +214,6 @@ public class GlobalStatus {
 
     /**
      * 通过亮度值控制状态栏系统亮度条
-     * 当屏幕滤镜打开时，状态栏系统亮度条会被滤镜的亮度值覆盖，不会改变硬件亮度
      *
      * @param brightness [0,1]
      */
@@ -165,11 +227,31 @@ public class GlobalStatus {
      * 获取当前屏幕亮度
      */
     public static float getBrightness() {
-        if (getFilterOpacity() >= 0) {
+        float opacity = getFilterOpacity();
+        if (opacity >= 0) {
             // 实际亮度 = 硬件亮度 * ( 1 - 不透明度 )^2
-            return getHardwareBrightness() * (float) Math.pow((1 - getFilterOpacity()), 2);
+            return getHardwareBrightness() * (1 - opacity) * (1 - opacity);
+        }
+        return sliderToLinear(getSystemBrightness());
+    }
+
+    // 主界面显示滑块百分比，调试界面用 getBrightness() 估算实际亮度。
+    public static float getDisplayedBrightness() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                && (getFilterOpacity() < 0 || filterViewManager.followsSystemBrightness())) {
+            return getRequestedBrightness();
+        }
+        return getBrightness();
+    }
+
+    // Android 17 起，系统设置已包含滑块下限，窗口不能再用滑块百分比覆盖它。
+    public static void setSliderBrightness(float brightness) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && isReady()) {
+            // 打开窗口的任务可能仍在排队，由主线程执行更新时判断窗口是否已打开。
+            filterViewManager.followSystemBrightness();
+            filterViewManager.setAlpha(appAccessibilityService.getSliderOpacity());
         } else {
-            return getSystemBrightness();
+            setBrightness(sliderToLinear(brightness));
         }
     }
 
@@ -180,7 +262,7 @@ public class GlobalStatus {
      * @param brightness [0,1]
      */
     public static void setBrightness(float brightness) {
-        if (isReady() && filterViewManager.isOpen) {
+        if (isReady()) {
             brightnessManager.setBrightness(brightness);
         }
     }
@@ -191,7 +273,8 @@ public class GlobalStatus {
      * 延时后打开系统截图服务
      */
     public static void triggerScreenCap() {
-        if (appAccessibilityService != null) {
+        AppAccessibilityService service = appAccessibilityService;
+        if (service != null) {
 
             // 模拟上划操作，从而上拉任务栏
             Path path = new Path();
@@ -204,7 +287,7 @@ public class GlobalStatus {
 
             Log.d("ccjy", "模拟上滑操作");
             long time1 = System.currentTimeMillis();
-            appAccessibilityService.dispatchGesture(gestureDescription, new AccessibilityService.GestureResultCallback() {
+            service.dispatchGesture(gestureDescription, new AccessibilityService.GestureResultCallback() {
                 @Override
                 public void onCompleted(GestureDescription gestureDescription) {
                     super.onCompleted(gestureDescription);
@@ -220,7 +303,9 @@ public class GlobalStatus {
             // 延时后打开系统截图服务
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 Log.d("ccjy", "开启系统截图服务");
-                appAccessibilityService.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                if (appAccessibilityService == service) {
+                    service.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+                }
             }, 500);
         }
     }

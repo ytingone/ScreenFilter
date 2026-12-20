@@ -3,6 +3,7 @@ package com.cjyyxn.screenfilter;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.util.Log;
 
 import com.google.gson.Gson;
@@ -22,12 +23,12 @@ public class AppConfig {
      */
     public static final float MAX_SCREEN_LIGHT = 500f;
 
-    /**
-     * Settings.System.SCREEN_BRIGHTNESS 相关的值
-     * 安卓系统取值是 0-255
-     * MIUI取值是 0-128
-     */
-    public static final int SETTING_SCREEN_BRIGHTNESS = getSettingScreenBrightness();
+    // Android 17 起用系统亮度百分比，每格 0.1%。旧版沿用系统设置的整数范围。
+    static final int STEPS_PER_PERCENT = 10;
+    public static final int MIN_SCREEN_BRIGHTNESS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+            ? 0 : 1;
+    public static final int SETTING_SCREEN_BRIGHTNESS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+            ? 100 * STEPS_PER_PERCENT : getSettingScreenBrightness();
 
     private static String getSystemProperty(String prop) {
         try {
@@ -91,14 +92,14 @@ public class AppConfig {
      * 列表内元素为 [light,brightness]
      */
     private static ArrayList<float[]> brightnessPointList;
-    private static boolean filterOpenMode;
-    private static boolean intelligentBrightnessOpenMode;
+    private static volatile boolean filterOpenMode;
+    private static volatile boolean intelligentBrightnessOpenMode;
     private static boolean hideInMultitaskingInterface;
     /**
      * 临时控制模式
      * 用户测试亮度的效果时，或屏幕截图时，为 true ,此时不会自动改变屏幕亮度
      */
-    private static boolean tempControlMode = false;
+    private static volatile boolean tempControlMode = false;
 
 
     public static float getHighLightThreshold() {

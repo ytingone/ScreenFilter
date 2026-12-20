@@ -1,16 +1,24 @@
 package com.cjyyxn.screenfilter;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 
+import androidx.annotation.RequiresApi;
 
 public class AppAccessibilityService extends AccessibilityService {
+
+    private final BrightnessFloor brightnessFloor = new BrightnessFloor();
+    private SensorEventListener lightSensorListener;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent accessibilityEvent) {
@@ -27,17 +35,40 @@ public class AppAccessibilityService extends AccessibilityService {
     public void onServiceConnected() {
         Log.d("ccjy", "无障碍服务启动！！！");
 
-        AppConfig.init(this);
+        AppConfig.init(getApplicationContext());
 
-        addLightSensor();
+        if (lightSensorListener == null) {
+            addLightSensor();
+        }
         GlobalStatus.init(this);
 //        addTimer();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        disconnect();
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        disconnect();
+        super.onDestroy();
+    }
+
+    private void disconnect() {
+        if (lightSensorListener != null) {
+            SensorManager sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+            sensorManager.unregisterListener(lightSensorListener);
+            lightSensorListener = null;
+        }
+        GlobalStatus.disconnect(this);
     }
 
     private void addLightSensor() {
         SensorManager sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
-        SensorEventListener lightSensorListener = new SensorEventListener() {
+        lightSensorListener = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent event) {
                 // 在这里处理光线传感器事件
@@ -72,6 +103,11 @@ public class AppAccessibilityService extends AccessibilityService {
      * 获取系统亮度条的 progress
      */
     public int getSystemBrightnessProgress() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            float percent = getSystemService(DisplayManager.class).getBrightness(
+                    Display.DEFAULT_DISPLAY, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
+            return Math.round(percent * AppConfig.STEPS_PER_PERCENT);
+        }
         int getVal = 0;
         try {
             getVal = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
@@ -87,26 +123,88 @@ public class AppAccessibilityService extends AccessibilityService {
         return getVal;
     }
 
+    synchronized float getSliderOpacity() {
+        return brightnessFloor.opacity(AppConfig.getMaxFilterOpacity(), AppConfig.isIntelligentBrightnessOpenMode());
+    }
+
+    public synchronized int getRequestedBrightnessProgress() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && AppConfig.isFilterOpenMode()) {
+            return brightnessFloor.requestedProgress(getSystemBrightnessProgress());
+        }
+        return getSystemBrightnessProgress();
+    }
+
+    synchronized void releaseMinimumBrightness(boolean restoreBrightness) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            if (!restoreBrightness) {
+                brightnessFloor.clear();
+                return;
+            }
+            int progress = brightnessFloor.release(getSystemBrightnessProgress());
+            if (progress >= 0) {
+                // 截屏时滤镜开关仍然开启，恢复滑块时不能再次套用硬件下限。
+                writeSliderProgress(progress);
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    private void writeSliderProgress(int progress) {
+        getSystemService(DisplayManager.class).setBrightness(Display.DEFAULT_DISPLAY,
+                (float) progress / AppConfig.STEPS_PER_PERCENT, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
+    }
+
+    private boolean isFilteringActive() {
+        return AppConfig.isFilterOpenMode() && GlobalStatus.light <= AppConfig.getHighLightThreshold();
+    }
+
+    // 手动模式按本次读数维护硬件下限，避免把定时器之前采样的亮度写回系统。
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    synchronized int refreshManualBrightnessProgress() {
+        int systemProgress = getSystemBrightnessProgress();
+        // 读数期间可能已开始关闭滤镜。由关闭流程决定是否恢复，不能把保存的请求直接写回。
+        if (AppConfig.isTempControlMode() || !isFilteringActive()) {
+            return systemProgress;
+        }
+        int progress = brightnessFloor.requestedProgress(systemProgress);
+        applyBrightnessProgress(progress, systemProgress);
+        return progress;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    private void applyBrightnessProgress(int progress, int systemProgress) {
+        int target = brightnessFloor.update(progress, systemProgress, AppConfig.getMinHardwareBrightness());
+        if (target >= 0) {
+            writeSliderProgress(target);
+        }
+    }
+
     /**
      * 设置系统亮度条
      */
-    public void setSystemBrightnessProgress(int progress) {
-        int p = Math.min(AppConfig.SETTING_SCREEN_BRIGHTNESS, Math.max(1, progress));
+    public synchronized void setSystemBrightnessProgress(int progress) {
+        int p = Math.min(AppConfig.SETTING_SCREEN_BRIGHTNESS,
+                Math.max(AppConfig.MIN_SCREEN_BRIGHTNESS, progress));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            int systemProgress = getSystemBrightnessProgress();
+            if (isFilteringActive()) {
+                applyBrightnessProgress(p, systemProgress);
+            } else {
+                brightnessFloor.clear();
+                if (p != systemProgress) {
+                    writeSliderProgress(p);
+                }
+            }
+            return;
+        }
         Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, p);
     }
 
     /**
-     * 获取系统亮度条对应的亮度;
-     * 记系统亮度条值为 p, 取值 1-128 的整数
-     * // ??? b = log2(p)/7
-     *
-     * @return brightness
+     * 获取系统亮度条对应的亮度 [0,1]
      */
     public float getSystemBrightness() {
         float p = getSystemBrightnessProgress();
-//        float b = (float) (Math.log(p) / Math.log(2)) / 7;
-//        b = Math.max(b, 0);
-//        return b;
         return p / ((float) AppConfig.SETTING_SCREEN_BRIGHTNESS);
     }
 

@@ -2,6 +2,7 @@ package com.cjyyxn.screenfilter.ui;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.LinearLayout;
@@ -59,21 +60,21 @@ public class MainUI {
         combinationControl.addLine();
 
         /**
-         * 主界面用户设置屏幕亮度 1,128 -> 0,1
-         * 应与系统状态栏亮度同步
+         * 主界面用户设置屏幕亮度
+         * 低于硬件下限时仍显示用户选择的亮度
          */
         combinationControl.addSeekBarControl(
-                "屏幕亮度设置", 1, AppConfig.SETTING_SCREEN_BRIGHTNESS,
-                (P) -> String.format("%.0f %%", GlobalStatus.getSystemBrightness() * 100),
+                "屏幕亮度设置", AppConfig.MIN_SCREEN_BRIGHTNESS, AppConfig.SETTING_SCREEN_BRIGHTNESS,
+                (P) -> String.format("%.0f %%", P * 100f / AppConfig.SETTING_SCREEN_BRIGHTNESS),
                 (sb, P, fromUser) -> {
                     if (fromUser) {
                         GlobalStatus.setSystemBrightnessProgress(P);
-                        GlobalStatus.setBrightness(GlobalStatus.getSystemBrightness());
+                        GlobalStatus.setSliderBrightness((float) P / AppConfig.SETTING_SCREEN_BRIGHTNESS);
                     }
                 },
                 (sb) -> AppConfig.setTempControlMode(true),
                 (sb) -> AppConfig.setTempControlMode(false),
-                (sb) -> sb.setProgress(GlobalStatus.getSystemBrightnessProgress())
+                (sb) -> sb.setProgress(GlobalStatus.getRequestedBrightnessProgress())
         );
         combinationControl.addSeekBarControl(
                 "亮光模式阈值", 1, 100,
@@ -100,7 +101,7 @@ public class MainUI {
                 (sb) -> sb.setProgress((int) (AppConfig.getLowLightThreshold() + 0.5f))
         );
         combinationControl.addSeekBarControl(
-                "最低硬件亮度", 0, 100,
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN ? "最低系统亮度" : "最低硬件亮度", 0, 100,
                 (P) -> String.format("%.0f %%", AppConfig.getMinHardwareBrightness() * 100),
                 (sb, P, fromUser) -> {
                     if (fromUser) {
@@ -186,7 +187,7 @@ public class MainUI {
                 // 在UI线程中更新UI组件
 //                        Log.d("ccjy", "更新 mainUI");
                 tv_main_light.setText(String.format("当前环境光照: %.1f lux", GlobalStatus.light));
-                tv_main_brightness.setText(String.format("当前屏幕亮度: %.1f %%", GlobalStatus.getBrightness() * 100));
+                tv_main_brightness.setText(String.format("当前屏幕亮度: %.1f %%", GlobalStatus.getDisplayedBrightness() * 100));
 
             });
         });

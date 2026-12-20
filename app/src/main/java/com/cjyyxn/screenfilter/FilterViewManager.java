@@ -8,8 +8,11 @@ import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
 
+import androidx.annotation.MainThread;
+
 public class FilterViewManager {
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Context context;
     private final WindowManager windowManager;
     private final WindowManager.LayoutParams layoutParams;
@@ -17,9 +20,8 @@ public class FilterViewManager {
     /**
      * 滤镜处于开启状态，为 true
      */
-    public boolean isOpen;
-    private float alpha = 0f;
-    private float hardwareBrightness = 0f;
+    public volatile boolean isOpen;
+    private volatile float alpha = 0f;
 
     public FilterViewManager(Context c) {
         // 这里假设传入的 Context 有无障碍权限，后面的代码不对无障碍权限进行检验
@@ -44,33 +46,31 @@ public class FilterViewManager {
     }
 
     public void open() {
-        if (isOpen) {
-            return;
-        }
-
-        new Handler(Looper.getMainLooper()).post(() -> {
+        mainHandler.post(() -> {
             // 在UI线程中更新UI组件
             if (!isOpen) {
                 windowManager.addView(filterView, layoutParams);
-                setAlpha(alpha);
-                setHardwareBrightness(hardwareBrightness);
                 isOpen = true;
             }
         });
     }
 
     public void close() {
-        if (!isOpen) {
-            return;
-        }
+        mainHandler.post(this::removeWindow);
+    }
 
-        new Handler(Looper.getMainLooper()).post(() -> {
-            // 在UI线程中更新UI组件
-            if (isOpen) {
-                windowManager.removeView(filterView);
-                isOpen = false;
-            }
-        });
+    @MainThread
+    void dispose() {
+        mainHandler.removeCallbacksAndMessages(null);
+        removeWindow();
+    }
+
+    @MainThread
+    private void removeWindow() {
+        if (isOpen) {
+            windowManager.removeView(filterView);
+            isOpen = false;
+        }
     }
 
     public float getAlpha() {
@@ -82,49 +82,45 @@ public class FilterViewManager {
     }
 
     public void setAlpha(float alpha) {
-        if (!isOpen) {
-            return;
-        }
-
-        if (Float.compare(this.alpha, alpha) == 0) {
-            return;
-        }
-
-        new Handler(Looper.getMainLooper()).post(() -> {
+        mainHandler.post(() -> {
             // 在UI线程中更新UI组件
-            if (isOpen) {
-                float a = Math.min(1f, Math.max(0f, alpha));
+            float a = Math.min(1f, Math.max(0f, alpha));
+            if (isOpen && Float.compare(this.alpha, a) != 0) {
                 filterView.setAlpha(a);
                 this.alpha = a;
             }
         });
     }
 
+    @MainThread
     public float getHardwareBrightness() {
         if (isOpen) {
-            return hardwareBrightness;
+            return layoutParams.screenBrightness;
         } else {
             return -1f;
         }
     }
 
     public void setHardwareBrightness(float brightness) {
-        if (!isOpen) {
-            return;
-        }
+        setWindowBrightness(Math.min(1f, Math.max(0f, brightness)));
+    }
 
-        if (Float.compare(this.hardwareBrightness, brightness) == 0) {
-            return;
-        }
+    public void followSystemBrightness() {
+        setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+    }
 
-        new Handler(Looper.getMainLooper()).post(() -> {
-            // 在UI线程中更新UI组件
-            if (isOpen) {
-                float b = Math.min(1f, Math.max(0f, brightness));
+    @MainThread
+    public boolean followsSystemBrightness() {
+        return isOpen && layoutParams.screenBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    }
+
+    private void setWindowBrightness(float brightness) {
+        mainHandler.post(() -> {
+            // 等前面的窗口更新执行后再比较，避免丢失紧接着的恢复请求。
+            if (isOpen && Float.compare(layoutParams.screenBrightness, brightness) != 0) {
                 // layoutParams.screenBrightness 会覆盖系统亮度设置
-                layoutParams.screenBrightness = b;
+                layoutParams.screenBrightness = brightness;
                 windowManager.updateViewLayout(filterView, layoutParams);
-                hardwareBrightness = b;
             }
         });
     }
