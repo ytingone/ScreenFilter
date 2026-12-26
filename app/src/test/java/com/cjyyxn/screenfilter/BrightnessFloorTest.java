@@ -3,6 +3,7 @@ package com.cjyyxn.screenfilter;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class BrightnessFloorTest {
@@ -75,6 +76,33 @@ public class BrightnessFloorTest {
             float slider = p / 1000f;
             assertEquals(slider, BrightnessFloor.toSlider(BrightnessFloor.toLinear(slider)), 0.00001f);
         }
+    }
+
+    @Test
+    public void missingDisplayCallbackSchedulesOnlyOneRetry() {
+        assertFalse(floor.needsWriteCheck());
+        assertEquals(500, refresh(100, 0.5f));
+        assertTrue(floor.needsWriteCheck());
+        assertEquals(-1, refresh(100, 0.5f));
+        assertTrue(floor.needsWriteCheck());
+        assertEquals(500, refresh(100, 0.5f));
+        assertFalse(floor.needsWriteCheck());
+        assertEquals(100, floor.requestedProgress(500));
+    }
+
+    @Test
+    public void acknowledgmentAndTemporaryCloseStopChecksUntilFilteringResumes() {
+        assertEquals(500, refresh(100, 0.5f));
+        assertEquals(-1, refresh(500, 0.5f));
+        assertFalse(floor.needsWriteCheck());
+        assertEquals(700, refresh(500, 0.7f));
+        assertTrue(floor.needsWriteCheck());
+        assertEquals(100, floor.release(700));
+        assertFalse(floor.needsWriteCheck());
+        assertEquals(700, refresh(100, 0.7f));
+        assertTrue(floor.needsWriteCheck());
+        floor.clear();
+        assertFalse(floor.needsWriteCheck());
     }
 
     @Test

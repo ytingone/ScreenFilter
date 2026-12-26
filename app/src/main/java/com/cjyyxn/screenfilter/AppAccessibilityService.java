@@ -71,8 +71,7 @@ public class AppAccessibilityService extends AccessibilityService {
         lightSensorListener = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent event) {
-                // 在这里处理光线传感器事件
-                GlobalStatus.light = event.values[0];
+                GlobalStatus.onLightChanged(event.values[0]);
             }
 
             @Override
@@ -127,6 +126,10 @@ public class AppAccessibilityService extends AccessibilityService {
         return brightnessFloor.opacity(AppConfig.getMaxFilterOpacity(), AppConfig.isIntelligentBrightnessOpenMode());
     }
 
+    synchronized boolean needsWriteCheck() {
+        return brightnessFloor.needsWriteCheck();
+    }
+
     public synchronized int getRequestedBrightnessProgress() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && AppConfig.isFilterOpenMode()) {
             return brightnessFloor.requestedProgress(getSystemBrightnessProgress());
@@ -158,7 +161,7 @@ public class AppAccessibilityService extends AccessibilityService {
         return AppConfig.isFilterOpenMode() && GlobalStatus.light <= AppConfig.getHighLightThreshold();
     }
 
-    // 手动模式按本次读数维护硬件下限，避免把定时器之前采样的亮度写回系统。
+    // 手动模式按本次读数维护硬件下限，避免把之前采样的亮度写回系统。
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
     synchronized int refreshManualBrightnessProgress() {
         int systemProgress = getSystemBrightnessProgress();
@@ -197,7 +200,9 @@ public class AppAccessibilityService extends AccessibilityService {
             }
             return;
         }
-        Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, p);
+        if (getSystemBrightnessProgress() != p) {
+            Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, p);
+        }
     }
 
     /**

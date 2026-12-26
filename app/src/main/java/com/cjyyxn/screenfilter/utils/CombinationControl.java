@@ -218,6 +218,7 @@ public class CombinationControl {
         private final Consumer<Switch> updateMethod;
 
         private final Switch sw_control;
+        private boolean updating;
 
         public SwitchControl(
                 LinearLayout ll, Context c,
@@ -237,14 +238,21 @@ public class CombinationControl {
             sw_control = cloneLayout.findViewById(R.id.sw_control);
 
             sw_control.setText(name);
-            sw_control.setOnCheckedChangeListener(onCheckedChanged::accept);
+            sw_control.setOnCheckedChangeListener((button, checked) -> {
+                if (!updating) {
+                    onCheckedChanged.accept(button, checked);
+                }
+            });
 
             linearLayout.addView(cloneLayout);
 
         }
 
         public void update() {
+            // 刷新界面时不回写配置，否则会再次触发亮度更新。
+            updating = true;
             updateMethod.accept(sw_control);
+            updating = false;
         }
     }
 }

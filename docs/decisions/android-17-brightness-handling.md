@@ -46,20 +46,37 @@ rounds each percentage to steps of 0.1 percentage points (0–1000). A write
 requires the existing permission to modify system settings.
 `SCREEN_BRIGHTNESS_MODE` still controls automatic brightness in sunlight.
 
+## Brightness notifications
+
+[BrightnessMonitor](../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessMonitor.java)
+registers a [display brightness listener](https://developer.android.com/reference/android/hardware/display/DisplayManager#EVENT_TYPE_DISPLAY_BRIGHTNESS)
+for Android 17 and later. It responds only to the default display. On earlier
+versions a `ContentObserver` watches `SCREEN_BRIGHTNESS`. Both paths observe
+`SCREEN_BRIGHTNESS_MODE` and changes to the app's permission to modify settings.
+
+The service requests an initial update after registration. Subsequent
+updates run on the main thread when inputs change. Ambient light changes
+trigger intelligent control, while manual control only needs crossings of
+the low and high light thresholds. Changes to filter settings and the end
+of a screenshot or preview also trigger updates, even if the system slider
+has stayed still. Disconnecting cancels queued work and removes the listeners.
+
 ## Requests and delayed writes
 
 [BrightnessFloor](../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessFloor.java)
 keeps the requested progress separate from the system target. The target is
 the greater of the request and the minimum. The service serializes access
-to this state. The manual timer samples Quick Settings every 200 ms and
-checks the filter, temporary control and sunlight flags before applying a
-change. Dragging the app slider supplies the request directly.
+to this state. Each update checks the filter, temporary control and sunlight
+flags before applying a change. Dragging the app slider supplies the request
+directly.
 
 - When Android reports the target, keep the request. A new request below
   the same minimum changes only the overlay.
 - While a write is pending, the pre-write reading can still be visible.
   Keep the latest request and retry once on the second unchanged update.
-  Reading the UI never consumes a retry.
+  If Android sends no notification, a pending write schedules a check after
+  200 ms and one more if needed. Confirmation, cancellation or the single
+  retry ends these checks. Reading the UI never consumes a retry.
 - If a new target supersedes a pending write, send the new target even
   when it matches the current reading. Recognize the immediately preceding
   target until the new one is observed. This covers raising the slider and
@@ -101,6 +118,8 @@ let $q=G(p)/G(m)$ and let $a$ be maximum opacity.
   The stored curve points and tolerances keep their values in relative
   linear units. [BrightnessManager](../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessManager.java)
   converts the result back to a slider position with the inverse HLG curve.
+  When a smoothing step changes only the overlay and the result is still
+  outside tolerance, the service schedules the next step after 200 ms.
 
 The available brightness range can change with display conditions. A fixed
 slider position cannot guarantee fixed panel output or flicker behavior.
@@ -115,10 +134,13 @@ and exercises delayed writes, Quick Settings changes, minimum changes,
 restoration and sunlight.
 
 [SystemBrightnessTest](../../app/src/androidTest/java/com/cjyyxn/screenfilter/SystemBrightnessTest.java)
-checks percentage readback on Android 17+. Its write test requires manual
-system brightness, permission to modify settings and a disabled filter.
+checks percentage readback and brightness callbacks on Android 17+. Its
+write test requires manual system brightness, permission to modify settings
+and a disabled filter.
+[BrightnessMonitorTest](../../app/src/androidTest/java/com/cjyyxn/screenfilter/BrightnessMonitorTest.java)
+checks that stopping the monitor cancels pending work and ignores late events.
 
 On a device, try the example table using both sliders. Check rapid changes
 across the minimum, lowering the minimum to zero, closing during a pending
 write, screenshots, intelligent mode and sunlight transitions. Android
-can briefly lower display brightness before the timer restores the minimum.
+can briefly lower display brightness before the callback restores the minimum.

@@ -4,8 +4,6 @@ import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +24,6 @@ import com.androidplot.xy.XYSeries;
 import com.cjyyxn.screenfilter.AppConfig;
 import com.cjyyxn.screenfilter.GlobalStatus;
 import com.cjyyxn.screenfilter.R;
-import com.cjyyxn.screenfilter.utils.TimerControl;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,7 +46,6 @@ public class BrightnessPointActivity extends AppCompatActivity {
     private Button bt_list_brightness_point_add;
 
     private LinearLayout ll_list_brightness_point_container;
-    private TimerControl timerControl;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,20 +62,9 @@ public class BrightnessPointActivity extends AppCompatActivity {
 
         showPlot();
         initBrightnessDialog();
-        setTimer();
+        GlobalStatus.observeBrightness(this, () ->
+                tv_dialog_sensor_light.setText(String.format("%.1f lux", GlobalStatus.light)));
         addBrightnessPointListView();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        timerControl.start(0, 200);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        timerControl.stop();
     }
 
     private void showPlot() {
@@ -152,7 +137,9 @@ public class BrightnessPointActivity extends AppCompatActivity {
                 // 在进度条改变时执行的代码
                 brightness_point_dialog_light = progress2light(progress);
                 tv_dialog_brightness_point_light.setText(String.format("%.1f lux", brightness_point_dialog_light));
-                GlobalStatus.setBrightness(GlobalStatus.calculateBrightnessByLight(brightness_point_dialog_light));
+                if (fromUser && AppConfig.isTempControlMode()) {
+                    GlobalStatus.setBrightness(GlobalStatus.calculateBrightnessByLight(brightness_point_dialog_light));
+                }
             }
 
             @Override
@@ -177,7 +164,9 @@ public class BrightnessPointActivity extends AppCompatActivity {
                 // 在进度条改变时执行的代码
                 brightness_point_dialog_brightness = ((float) progress) / 1000f;
                 tv_dialog_brightness_point_brightness.setText(String.format("%.1f %%", brightness_point_dialog_brightness * 100));
-                GlobalStatus.setBrightness(brightness_point_dialog_brightness);
+                if (fromUser && AppConfig.isTempControlMode()) {
+                    GlobalStatus.setBrightness(brightness_point_dialog_brightness);
+                }
             }
 
             @Override
@@ -264,18 +253,6 @@ public class BrightnessPointActivity extends AppCompatActivity {
 
         AlertDialog dialog = builder.create();
         dialog.show();
-    }
-
-    private void setTimer() {
-        timerControl = new TimerControl(() -> {
-            new Handler(Looper.getMainLooper()).post(() -> {
-                // 在UI线程中更新UI组件
-//                        Log.d("ccjy", "更新 BrightnessPointActivityUI");
-                if (tv_dialog_sensor_light != null) {
-                    tv_dialog_sensor_light.setText(String.format("%.1f lux", GlobalStatus.light));
-                }
-            });
-        });
     }
 
     /**

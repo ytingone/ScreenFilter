@@ -13,6 +13,8 @@ import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.RequiresApi;
+import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.MutableLiveData;
 
 @SuppressLint("StaticFieldLeak")
 public class GlobalStatus {
@@ -25,6 +27,7 @@ public class GlobalStatus {
     private static AppAccessibilityService appAccessibilityService = null;
     private static FilterViewManager filterViewManager = null;
     private static BrightnessManager brightnessManager = null;
+    private static final MutableLiveData<Void> brightnessChanges = new MutableLiveData<>(null);
 
 
     /**
@@ -38,9 +41,6 @@ public class GlobalStatus {
         filterViewManager = new FilterViewManager(a);
         brightnessManager = new BrightnessManager(a);
 
-        if (AppConfig.isFilterOpenMode()) {
-            openFilter();
-        }
         brightnessManager.start();
     }
 
@@ -54,6 +54,48 @@ public class GlobalStatus {
         brightnessManager = null;
         filterViewManager = null;
         appAccessibilityService = null;
+        notifyBrightnessChanged();
+    }
+
+    public static void observeBrightness(LifecycleOwner owner, Runnable update) {
+        brightnessChanges.observe(owner, ignored -> update.run());
+    }
+
+    static void notifyBrightnessChanged() {
+        // 窗口更新已在主线程排队，随后再刷新可见的界面。
+        brightnessChanges.postValue(null);
+    }
+
+    public static void requestBrightnessUpdate() {
+        if (brightnessManager != null) {
+            brightnessManager.requestUpdate();
+        } else {
+            notifyBrightnessChanged();
+        }
+    }
+
+    static boolean needsWriteCheck() {
+        return appAccessibilityService.needsWriteCheck();
+    }
+
+    static void onLightChanged(float lux) {
+        if (!Float.isFinite(lux) || lux < 0) {
+            return;
+        }
+        float previous = light;
+        if (Float.compare(previous, lux) == 0) {
+            return;
+        }
+        light = lux;
+        // 手动模式只在跨过明暗阈值时需要重新计算。
+        float high = AppConfig.getHighLightThreshold();
+        float low = AppConfig.getLowLightThreshold();
+        if (AppConfig.isFilterOpenMode() && (AppConfig.isIntelligentBrightnessOpenMode()
+                || (previous > high) != (lux > high) || (previous < low) != (lux < low))) {
+            requestBrightnessUpdate();
+        } else {
+            notifyBrightnessChanged();
+        }
     }
 
     /**
@@ -77,14 +119,7 @@ public class GlobalStatus {
     }
 
     public static void closeFilter() {
-        BrightnessManager manager = brightnessManager;
-        if (manager == null) {
-            return;
-        }
-        // 等当前 tick 完成亮度写入和窗口任务排队，再恢复亮度并关闭窗口。
-        synchronized (manager) {
-            closeFilter(true);
-        }
+        closeFilter(true);
     }
 
     static void closeFilter(boolean restoreBrightness) {
@@ -209,6 +244,7 @@ public class GlobalStatus {
     public static void setSystemBrightnessProgress(int progress) {
         if (isReady()) {
             appAccessibilityService.setSystemBrightnessProgress(progress);
+            requestBrightnessUpdate();
         }
     }
 

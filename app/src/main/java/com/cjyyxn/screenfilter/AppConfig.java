@@ -109,7 +109,7 @@ public class AppConfig {
     public static void setHighLightThreshold(float hlt) {
         highLightThreshold = hlt;
         editor.putFloat("highLightThreshold", highLightThreshold);
-        editor.apply();
+        applyBrightnessSettings();
     }
     public static float getLowLightThreshold() {
         return lowLightThreshold;
@@ -118,7 +118,7 @@ public class AppConfig {
     public static void setLowLightThreshold(float lowLightThreshold) {
         AppConfig.lowLightThreshold = lowLightThreshold;
         editor.putFloat("lowLightThreshold", AppConfig.lowLightThreshold);
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     public static float getMinHardwareBrightness() {
@@ -128,7 +128,7 @@ public class AppConfig {
     public static void setMinHardwareBrightness(float mhb) {
         minHardwareBrightness = mhb;
         editor.putFloat("minHardwareBrightness", minHardwareBrightness);
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     public static float getMaxFilterOpacity() {
@@ -138,7 +138,7 @@ public class AppConfig {
     public static void setMaxFilterOpacity(float mfo) {
         maxFilterOpacity = mfo;
         editor.putFloat("maxFilterOpacity", maxFilterOpacity);
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     public static float getBrightnessAdjustmentIncreaseTolerance() {
@@ -147,7 +147,7 @@ public class AppConfig {
     public static void setBrightnessAdjustmentIncreaseTolerance(float brightnessAdjustmentIncreaseTolerance) {
         AppConfig.brightnessAdjustmentIncreaseTolerance = brightnessAdjustmentIncreaseTolerance;
         editor.putFloat("brightnessAdjustmentIncreaseTolerance", brightnessAdjustmentIncreaseTolerance);
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     public static float getBrightnessAdjustmentDecreaseTolerance() {
@@ -157,7 +157,7 @@ public class AppConfig {
     public static void setBrightnessAdjustmentDecreaseTolerance(float brightnessAdjustmentDecreaseTolerance) {
         AppConfig.brightnessAdjustmentDecreaseTolerance = brightnessAdjustmentDecreaseTolerance;
         editor.putFloat("brightnessAdjustmentDecreaseTolerance", brightnessAdjustmentDecreaseTolerance);
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     private static void sortBrightnessPointList() {
@@ -183,7 +183,7 @@ public class AppConfig {
 
     private static void syncBrightnessPointList() {
         editor.putString("brightnessPointList", new Gson().toJson(brightnessPointList));
-        editor.apply();
+        applyBrightnessSettings();
     }
 
     public static ArrayList<float[]> getBrightnessPointList() {
@@ -229,8 +229,8 @@ public class AppConfig {
         } else {
             AppConfig.filterOpenMode = false;
         }
-        editor.putBoolean("filterOpenMode", filterOpenMode);
-        editor.apply();
+        editor.putBoolean("filterOpenMode", AppConfig.filterOpenMode);
+        applyBrightnessSettings();
     }
 
     public static boolean isIntelligentBrightnessOpenMode() {
@@ -243,8 +243,13 @@ public class AppConfig {
         } else {
             AppConfig.intelligentBrightnessOpenMode = false;
         }
-        editor.putBoolean("intelligentBrightnessOpenMode", intelligentBrightnessOpenMode);
+        editor.putBoolean("intelligentBrightnessOpenMode", AppConfig.intelligentBrightnessOpenMode);
+        applyBrightnessSettings();
+    }
+
+    private static void applyBrightnessSettings() {
         editor.apply();
+        GlobalStatus.requestBrightnessUpdate();
     }
 
     public static boolean isHideInMultitaskingInterface() {
@@ -262,7 +267,10 @@ public class AppConfig {
     }
 
     public static void setTempControlMode(boolean tempControlMode) {
-        AppConfig.tempControlMode = tempControlMode;
+        if (AppConfig.tempControlMode != tempControlMode) {
+            AppConfig.tempControlMode = tempControlMode;
+            GlobalStatus.requestBrightnessUpdate();
+        }
     }
 
     public static void init(Context c) {

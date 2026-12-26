@@ -2,8 +2,6 @@ package com.cjyyxn.screenfilter.ui;
 
 import android.annotation.SuppressLint;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.LayoutInflater;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
@@ -16,7 +14,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.cjyyxn.screenfilter.AppConfig;
 import com.cjyyxn.screenfilter.GlobalStatus;
 import com.cjyyxn.screenfilter.R;
-import com.cjyyxn.screenfilter.utils.TimerControl;
 
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -28,7 +25,6 @@ public class DebugActivity extends AppCompatActivity {
     @SuppressLint("UseSwitchCompatOrMaterialCode")
     private Switch sw_debug_temp_control;
     private LinearLayout ll_list_debug_seekbar_control;
-    private TimerControl timerControl;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,19 +36,7 @@ public class DebugActivity extends AppCompatActivity {
         ll_list_debug_seekbar_control = findViewById(R.id.ll_list_debug_seekbar_control);
 
         setUI();
-        setTimer();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        timerControl.start(0, 200);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        timerControl.stop();
+        GlobalStatus.observeBrightness(this, this::update);
     }
 
     private void setUI() {
@@ -108,6 +92,7 @@ public class DebugActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 tv_control_set.setText(tv_set.apply(progress));
                 onPChanged.accept(progress);
+                GlobalStatus.requestBrightnessUpdate();
             }
 
             @Override
@@ -122,30 +107,25 @@ public class DebugActivity extends AppCompatActivity {
         ll_list_debug_seekbar_control.addView(cloneLayout);
     }
 
-    private void setTimer() {
-        timerControl = new TimerControl(() -> {
-            new Handler(Looper.getMainLooper()).post(() -> {
-                // 在UI线程中更新UI组件
-                tv_debug_run_info.setText("");
-                tv_debug_run_info.append("应用运行信息:");
-                tv_debug_run_info.append(String.format(
-                        "\n当前环境光照 %.2f lux, 屏幕亮度 %.2f %%",
-                        GlobalStatus.light, GlobalStatus.getBrightness() * 100
-                ));
-                tv_debug_run_info.append(String.format(
-                        "\n系统亮度条进度 %d/%d, 系统亮度 %.2f %%",
-                        GlobalStatus.getSystemBrightnessProgress(), AppConfig.SETTING_SCREEN_BRIGHTNESS,
-                        GlobalStatus.getSystemBrightness() * 100
-                ));
-                tv_debug_run_info.append(String.format(
-                        "\n当前滤镜亮度 %.2f %%, 滤镜不透明度 %.2f %%",
-                        GlobalStatus.getHardwareBrightness() * 100, GlobalStatus.getFilterOpacity() * 100
-                ));
-                tv_debug_run_info.append(String.format(
-                        "\n当前屏幕实际亮度(估计值) %.2f nit", GlobalStatus.getBrightness() * AppConfig.MAX_SCREEN_LIGHT
-                ));
-            });
-        });
+    private void update() {
+        tv_debug_run_info.setText("");
+        tv_debug_run_info.append("应用运行信息:");
+        tv_debug_run_info.append(String.format(
+                "\n当前环境光照 %.2f lux, 屏幕亮度 %.2f %%",
+                GlobalStatus.light, GlobalStatus.getBrightness() * 100
+        ));
+        tv_debug_run_info.append(String.format(
+                "\n系统亮度条进度 %d/%d, 系统亮度 %.2f %%",
+                GlobalStatus.getSystemBrightnessProgress(), AppConfig.SETTING_SCREEN_BRIGHTNESS,
+                GlobalStatus.getSystemBrightness() * 100
+        ));
+        tv_debug_run_info.append(String.format(
+                "\n当前滤镜亮度 %.2f %%, 滤镜不透明度 %.2f %%",
+                GlobalStatus.getHardwareBrightness() * 100, GlobalStatus.getFilterOpacity() * 100
+        ));
+        tv_debug_run_info.append(String.format(
+                "\n当前屏幕实际亮度(估计值) %.2f nit", GlobalStatus.getBrightness() * AppConfig.MAX_SCREEN_LIGHT
+        ));
     }
 
 }

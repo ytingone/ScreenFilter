@@ -20,8 +20,6 @@ import com.cjyyxn.screenfilter.ui.PreparatoryActivity;
 
 public class MainActivity extends AppCompatActivity {
 
-    private MainUI mainUI;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -30,7 +28,7 @@ public class MainActivity extends AppCompatActivity {
         AppConfig.init(this);
 
         Log.d("ccjy", "MainActivity created");
-        mainUI = new MainUI(this);
+        new MainUI(this);
     }
 
     @Override
@@ -38,8 +36,6 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
 
         all_judge();
-
-        mainUI.onResume();
     }
 
     @Override
@@ -64,9 +60,6 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         }
-
-        mainUI.onPause();
-
     }
 
     public void all_judge() {

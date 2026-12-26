@@ -17,6 +17,10 @@ final class BrightnessFloor {
                 ? requested : systemProgress;
     }
 
+    boolean needsWriteCheck() {
+        return beforeWrite >= 0 && unchangedUpdates < RETRY_AFTER_UPDATES;
+    }
+
     // 返回要写入的滑块进度，-1 表示无需写入。
     int update(int progress, int systemProgress, float minimum) {
         requested = progress;

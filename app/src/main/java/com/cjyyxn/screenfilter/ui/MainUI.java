@@ -14,7 +14,6 @@ import com.cjyyxn.screenfilter.GlobalStatus;
 import com.cjyyxn.screenfilter.MainActivity;
 import com.cjyyxn.screenfilter.R;
 import com.cjyyxn.screenfilter.utils.CombinationControl;
-import com.cjyyxn.screenfilter.utils.TimerControl;
 
 @SuppressLint({"DefaultLocale", "UseSwitchCompatOrMaterialCode"})
 public class MainUI {
@@ -24,7 +23,6 @@ public class MainUI {
     private final TextView tv_main_brightness;
     private final LinearLayout ll0_list_main;
     private final CombinationControl combinationControl;
-    private TimerControl timerControl;
 
     public MainUI(MainActivity act) {
         mainActivity = act;
@@ -36,7 +34,7 @@ public class MainUI {
         combinationControl = new CombinationControl(ll0_list_main, mainActivity);
 
         setUI();
-        setTimer();
+        GlobalStatus.observeBrightness(mainActivity, this::update);
     }
 
     private void setUI() {
@@ -179,26 +177,10 @@ public class MainUI {
 
     }
 
-    private void setTimer() {
-        timerControl = new TimerControl(() -> {
-            combinationControl.update();
-
-            new Handler(Looper.getMainLooper()).post(() -> {
-                // 在UI线程中更新UI组件
-//                        Log.d("ccjy", "更新 mainUI");
-                tv_main_light.setText(String.format("当前环境光照: %.1f lux", GlobalStatus.light));
-                tv_main_brightness.setText(String.format("当前屏幕亮度: %.1f %%", GlobalStatus.getDisplayedBrightness() * 100));
-
-            });
-        });
-    }
-
-    public void onResume() {
-        timerControl.start(0, 200);
-    }
-
-    public void onPause() {
-        timerControl.stop();
+    private void update() {
+        combinationControl.update();
+        tv_main_light.setText(String.format("当前环境光照: %.1f lux", GlobalStatus.light));
+        tv_main_brightness.setText(String.format("当前屏幕亮度: %.1f %%", GlobalStatus.getDisplayedBrightness() * 100));
     }
 
 }
