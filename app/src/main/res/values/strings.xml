@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">滤镜护眼防频闪</string>
-    <string name="accessibility_description">通过辅助服务，提高滤镜显示层级，以便能够覆盖状态栏、导航栏、锁屏界面。</string>
+    <string name="accessibility_description">通过无障碍服务让滤镜覆盖状态栏、导航栏和锁屏。使用截屏磁贴时，应用会模拟上滑手势收起通知栏，然后调用系统截屏。</string>
 </resources>
