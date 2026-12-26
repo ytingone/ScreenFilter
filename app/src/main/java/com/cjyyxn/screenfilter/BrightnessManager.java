@@ -106,6 +106,9 @@ public class BrightnessManager {
     }
 
     private void update() {
+        if (!GlobalStatus.refreshDisplayPower()) {
+            return;
+        }
         if (!AppConfig.isFilterOpenMode() || AppConfig.isTempControlMode() || !GlobalStatus.isReady()) {
             GlobalStatus.notifyBrightnessChanged();
             return;

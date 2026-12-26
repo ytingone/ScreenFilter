@@ -37,9 +37,6 @@ public class AppAccessibilityService extends AccessibilityService {
 
         AppConfig.init(getApplicationContext());
 
-        if (lightSensorListener == null) {
-            addLightSensor();
-        }
         GlobalStatus.init(this);
 //        addTimer();
     }
@@ -57,12 +54,21 @@ public class AppAccessibilityService extends AccessibilityService {
     }
 
     private void disconnect() {
+        setLightSensorActive(false);
+        GlobalStatus.disconnect(this);
+    }
+
+    void setLightSensorActive(boolean active) {
+        if (active == (lightSensorListener != null)) {
+            return;
+        }
         if (lightSensorListener != null) {
             SensorManager sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
             sensorManager.unregisterListener(lightSensorListener);
             lightSensorListener = null;
+        } else {
+            addLightSensor();
         }
-        GlobalStatus.disconnect(this);
     }
 
     private void addLightSensor() {
@@ -71,7 +77,9 @@ public class AppAccessibilityService extends AccessibilityService {
         lightSensorListener = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent event) {
-                GlobalStatus.onLightChanged(event.values[0]);
+                if (lightSensorListener == this) {
+                    GlobalStatus.onLightChanged(event.values[0]);
+                }
             }
 
             @Override

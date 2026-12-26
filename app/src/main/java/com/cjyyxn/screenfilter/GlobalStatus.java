@@ -78,6 +78,16 @@ public class GlobalStatus {
         return appAccessibilityService.needsWriteCheck();
     }
 
+    static boolean refreshDisplayPower() {
+        boolean active = DisplayPower.active(appAccessibilityService);
+        appAccessibilityService.setLightSensorActive(active);
+        if (!active) {
+            // 熄屏和 AOD 期间移除窗口并取消待执行的窗口更新，保留亮度请求供唤醒时核对。
+            filterViewManager.dispose();
+        }
+        return active;
+    }
+
     static void onLightChanged(float lux) {
         if (!Float.isFinite(lux) || lux < 0) {
             return;
@@ -310,7 +320,7 @@ public class GlobalStatus {
      */
     public static void triggerScreenCap() {
         AppAccessibilityService service = appAccessibilityService;
-        if (service != null) {
+        if (service != null && DisplayPower.active(service)) {
 
             // 模拟上划操作，从而上拉任务栏
             Path path = new Path();
@@ -339,7 +349,7 @@ public class GlobalStatus {
             // 延时后打开系统截图服务
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 Log.d("ccjy", "开启系统截图服务");
-                if (appAccessibilityService == service) {
+                if (appAccessibilityService == service && DisplayPower.active(service)) {
                     service.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
                 }
             }, 500);
