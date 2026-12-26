@@ -1,5 +1,6 @@
 package com.cjyyxn.screenfilter;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -23,6 +24,9 @@ public class FilterViewManager {
      */
     public volatile boolean isOpen;
     private volatile float alpha = 0f;
+    private boolean firstFrame;
+    private BrightnessTransition transition;
+    private final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
 
     public FilterViewManager(Context c) {
         // 这里假设传入的 Context 有无障碍权限，后面的代码不对无障碍权限进行检验
@@ -32,6 +36,15 @@ public class FilterViewManager {
         windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         layoutParams = createLayoutParams();
         filterView = new FilterView(context);
+        animator.setDuration(220);
+        animator.addUpdateListener(animation -> {
+            float t = animation.getAnimatedFraction();
+            applyWindowBrightness(transition.brightness(t));
+            applyAlpha(transition.alpha(t));
+            if (t >= 1f) {
+                GlobalStatus.notifyBrightnessChanged();
+            }
+        });
     }
 
     static WindowManager.LayoutParams createLayoutParams() {
@@ -62,6 +75,7 @@ public class FilterViewManager {
             if (!isOpen) {
                 windowManager.addView(filterView, layoutParams);
                 isOpen = true;
+                firstFrame = true;
             }
         });
     }
@@ -78,6 +92,7 @@ public class FilterViewManager {
 
     @MainThread
     private void removeWindow() {
+        animator.cancel();
         if (isOpen) {
             windowManager.removeView(filterView);
             isOpen = false;
@@ -94,12 +109,39 @@ public class FilterViewManager {
 
     public void setAlpha(float alpha) {
         mainHandler.post(() -> {
-            // 在UI线程中更新UI组件
-            float a = Math.min(1f, Math.max(0f, alpha));
-            if (isOpen && Float.compare(this.alpha, a) != 0) {
-                filterView.setAlpha(a);
-                this.alpha = a;
+            animator.cancel();
+            applyAlpha(Math.min(1f, Math.max(0f, alpha)));
+        });
+    }
+
+    private void applyAlpha(float value) {
+        if (isOpen && alpha != value) {
+            filterView.setAlpha(value);
+            alpha = value;
+        }
+        firstFrame = false;
+    }
+
+    void animateBrightness(float brightness, float opacity) {
+        mainHandler.post(() -> {
+            if (!isOpen) {
+                return;
             }
+            float current = layoutParams.screenBrightness;
+            boolean immediate = firstFrame || alpha > AppConfig.getMaxFilterOpacity()
+                    || (current >= 0 && current < GlobalStatus.sliderToLinear(AppConfig.getMinHardwareBrightness()));
+            if (!immediate && animator.isStarted() && transition.targetBrightness == brightness
+                    && transition.targetAlpha == opacity) {
+                return;
+            }
+            animator.cancel();
+            if (immediate || (current == brightness && alpha == opacity)) {
+                applyWindowBrightness(brightness);
+                applyAlpha(opacity);
+                return;
+            }
+            transition = new BrightnessTransition(current, alpha, brightness, opacity);
+            animator.start();
         });
     }
 
@@ -127,13 +169,16 @@ public class FilterViewManager {
 
     private void setWindowBrightness(float brightness) {
         mainHandler.post(() -> {
-            // 等前面的窗口更新执行后再比较，避免丢失紧接着的恢复请求。
-            if (isOpen && Float.compare(layoutParams.screenBrightness, brightness) != 0) {
-                // layoutParams.screenBrightness 会覆盖系统亮度设置
-                layoutParams.screenBrightness = brightness;
-                windowManager.updateViewLayout(filterView, layoutParams);
-            }
+            animator.cancel();
+            applyWindowBrightness(brightness);
         });
+    }
+
+    private void applyWindowBrightness(float brightness) {
+        if (isOpen && layoutParams.screenBrightness != brightness) {
+            layoutParams.screenBrightness = brightness;
+            windowManager.updateViewLayout(filterView, layoutParams);
+        }
     }
 
     private static class FilterView extends View {

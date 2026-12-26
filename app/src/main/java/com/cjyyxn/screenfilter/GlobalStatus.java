@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.WindowManager;
 
 import androidx.annotation.RequiresApi;
 import androidx.lifecycle.LifecycleOwner;
@@ -306,6 +307,17 @@ public class GlobalStatus {
             filterViewManager.setAlpha(appAccessibilityService.getSliderOpacity());
         } else {
             setBrightness(sliderToLinear(brightness));
+        }
+    }
+
+    static void animateSliderBrightness() {
+        animateBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+                appAccessibilityService.getSliderOpacity());
+    }
+
+    static void animateBrightness(float brightness, float opacity) {
+        if (isReady()) {
+            filterViewManager.animateBrightness(brightness, opacity);
         }
     }
 

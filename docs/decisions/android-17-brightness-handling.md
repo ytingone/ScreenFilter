@@ -98,6 +98,12 @@ Both control modes let the overlay window follow system brightness.
 applies window operations in order on the main thread. The brightness
 curve editor and debug controls can still preview a window override.
 
+Intelligent changes animate overlay opacity over 220 ms. Android 16 and
+earlier also interpolate the window brightness. On Android 17 and later
+the system controls the physical transition above the minimum. Animation
+frames never write the system slider. Manual controls, the first frame
+after opening and any tightened limits take effect immediately.
+
 For calculations, ScreenFilter maps a slider fraction $p$ to a relative
 linear fraction $G(p)$ using Android's Hybrid Log Gamma curve.
 

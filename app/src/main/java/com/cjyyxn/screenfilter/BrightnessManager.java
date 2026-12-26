@@ -68,6 +68,10 @@ public class BrightnessManager {
      * 当屏幕滤镜模式开时，调用屏幕滤镜设置亮度
      */
     public void setBrightness(float brightness) {
+        setBrightness(brightness, false);
+    }
+
+    private void setBrightness(float brightness, boolean animate) {
         // 实际亮度 = 硬件亮度 * ( 1 - 不透明度 )^2
         // 不透明度 = 1 - sqrt( 实际亮度 / 硬件亮度 )
 
@@ -97,8 +101,12 @@ public class BrightnessManager {
 //                sb * 100, fo * 100
 //        ));
 
-        GlobalStatus.setHardwareBrightness(sb);
-        GlobalStatus.setFilterOpacity(fo);
+        if (animate) {
+            GlobalStatus.animateBrightness(sb, fo);
+        } else {
+            GlobalStatus.setHardwareBrightness(sb);
+            GlobalStatus.setFilterOpacity(fo);
+        }
     }
 
     void stop() {
@@ -184,9 +192,9 @@ public class BrightnessManager {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
                         float slider = GlobalStatus.linearToSlider(keepenBrightness);
                         GlobalStatus.setSystemBrightnessProgressByBrightness(slider);
-                        GlobalStatus.setSliderBrightness(slider);
+                        GlobalStatus.animateSliderBrightness();
                     } else {
-                        setBrightness(keepenBrightness);
+                        setBrightness(keepenBrightness, true);
                         GlobalStatus.setSystemBrightnessProgressByBrightness(keepenBrightness);
                     }
 
