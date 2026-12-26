@@ -88,19 +88,27 @@ public class GlobalStatus {
         return active;
     }
 
-    static void onLightChanged(float lux) {
+    static boolean trySetRawLight(float lux) {
         if (!Float.isFinite(lux) || lux < 0) {
-            return;
-        }
-        float previous = light;
-        if (Float.compare(previous, lux) == 0) {
-            return;
+            return false;
         }
         light = lux;
+        return true;
+    }
+
+    static float filteredLight() {
+        return appAccessibilityService.filteredLight();
+    }
+
+    static void onLightChanged(float previous, float lux) {
+        if (Float.compare(previous, lux) == 0) {
+            notifyBrightnessChanged();
+            return;
+        }
         // 手动模式只在跨过明暗阈值时需要重新计算。
         float high = AppConfig.getHighLightThreshold();
         float low = AppConfig.getLowLightThreshold();
-        if (AppConfig.isFilterOpenMode() && (AppConfig.isIntelligentBrightnessOpenMode()
+        if (AppConfig.isFilterOpenMode() && (Float.isNaN(previous) || AppConfig.isIntelligentBrightnessOpenMode()
                 || (previous > high) != (lux > high) || (previous < low) != (lux < low))) {
             requestBrightnessUpdate();
         } else {

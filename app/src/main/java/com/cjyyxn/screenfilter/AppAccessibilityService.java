@@ -8,6 +8,9 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
@@ -19,6 +22,14 @@ public class AppAccessibilityService extends AccessibilityService {
 
     private final BrightnessFloor brightnessFloor = new BrightnessFloor();
     private SensorEventListener lightSensorListener;
+    private final AmbientLightHistory lightHistory = new AmbientLightHistory();
+    private final Handler lightHandler = new Handler(Looper.getMainLooper());
+    private final Runnable settleLight = () ->
+            GlobalStatus.onLightChanged(lightHistory.current(), lightHistory.settle());
+
+    float filteredLight() {
+        return lightHistory.current();
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent accessibilityEvent) {
@@ -63,6 +74,8 @@ public class AppAccessibilityService extends AccessibilityService {
             return;
         }
         if (lightSensorListener != null) {
+            lightHandler.removeCallbacks(settleLight);
+            lightHistory.clear();
             SensorManager sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
             sensorManager.unregisterListener(lightSensorListener);
             lightSensorListener = null;
@@ -77,8 +90,20 @@ public class AppAccessibilityService extends AccessibilityService {
         lightSensorListener = new SensorEventListener() {
             @Override
             public void onSensorChanged(SensorEvent event) {
-                if (lightSensorListener == this) {
-                    GlobalStatus.onLightChanged(event.values[0]);
+                float lux = event.values[0];
+                boolean rawChanged = lux != GlobalStatus.light;
+                if (lightSensorListener != this || !GlobalStatus.trySetRawLight(lux)) {
+                    return;
+                }
+                float previous = lightHistory.current();
+                float filtered = lightHistory.add(lux, SystemClock.uptimeMillis());
+                lightHandler.removeCallbacks(settleLight);
+                if (filtered != lux) {
+                    lightHandler.postDelayed(settleLight, AmbientLightHistory.SETTLE_MS);
+                }
+                // 重复读数也可能改变中值，过滤后再判断是否需要更新。
+                if (rawChanged || previous != filtered) {
+                    GlobalStatus.onLightChanged(previous, filtered);
                 }
             }
 
@@ -166,7 +191,8 @@ public class AppAccessibilityService extends AccessibilityService {
     }
 
     private boolean isFilteringActive() {
-        return AppConfig.isFilterOpenMode() && GlobalStatus.light <= AppConfig.getHighLightThreshold();
+        return AppConfig.isFilterOpenMode() &&
+                (Float.isNaN(filteredLight()) || filteredLight() <= AppConfig.getHighLightThreshold());
     }
 
     // 手动模式按本次读数维护硬件下限，避免把之前采样的亮度写回系统。

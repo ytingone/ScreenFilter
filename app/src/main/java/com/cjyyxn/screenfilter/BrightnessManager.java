@@ -107,6 +107,7 @@ public class BrightnessManager {
 
     private void update() {
         if (!GlobalStatus.refreshDisplayPower()) {
+            intelligentBrightnessState = IntelligentBrightnessState.SMOOTH_LIGHT;
             return;
         }
         if (!AppConfig.isFilterOpenMode() || AppConfig.isTempControlMode() || !GlobalStatus.isReady()) {
@@ -135,13 +136,15 @@ public class BrightnessManager {
      * 在屏幕滤镜开启的情况下，应该被调用
      */
     private void brightnessManageLoop() {
-        if (AppConfig.isIntelligentBrightnessOpenMode()) {
+        // 唤醒后在首次采样前只维护手动下限，不沿用休眠前的环境光。
+        float light = GlobalStatus.filteredLight();
+        if (AppConfig.isIntelligentBrightnessOpenMode() && !Float.isNaN(light)) {
             // 智能亮度开
             switch (intelligentBrightnessState) {
                 case SMOOTH_LIGHT:
                     // SMOOTH_LIGHT 状态下，根据光照计算亮度
 
-                    float bset = calculateBrightnessByLight(GlobalStatus.light);
+                    float bset = calculateBrightnessByLight(light);
                     float previous = keepenBrightness;
 
                     if (isSystemBrightnessChanged) {
@@ -168,7 +171,7 @@ public class BrightnessManager {
                         }
                     }
 
-                    if (GlobalStatus.light < AppConfig.getLowLightThreshold()
+                    if (light < AppConfig.getLowLightThreshold()
                             && GlobalStatus.getRequestedBrightnessProgress() <= AppConfig.MIN_SCREEN_BRIGHTNESS) {
                         // 暗光模式
                         keepenBrightness = 0f;
@@ -187,7 +190,7 @@ public class BrightnessManager {
                         GlobalStatus.setSystemBrightnessProgressByBrightness(keepenBrightness);
                     }
 
-                    if (GlobalStatus.light > AppConfig.getHighLightThreshold()) {
+                    if (light > AppConfig.getHighLightThreshold()) {
                         // 光照过高，转到系统自动亮度
                         GlobalStatus.closeFilter(false);
                         openSystemAutoBrightnessMode();
@@ -200,7 +203,7 @@ public class BrightnessManager {
                     break;
                 case HIGH_LIGHT:
                     // HIGH_LIGHT 下，系统自动亮度，当光照过低，转到 SMOOTH_LIGHT
-                    if (GlobalStatus.light <= AppConfig.getHighLightThreshold()) {
+                    if (light <= AppConfig.getHighLightThreshold()) {
                         // 关闭系统自动亮度
                         closeSystemAutoBrightnessMode();
                         GlobalStatus.openFilter();
@@ -216,26 +219,28 @@ public class BrightnessManager {
                     break;
             }
         } else {
-            // 智能亮度关
+            // 智能亮度关闭或尚未收到首次采样
 
             float slider = currentSystemBrightness;
 
-            if (GlobalStatus.light > AppConfig.getHighLightThreshold()) {
+            if (light > AppConfig.getHighLightThreshold()) {
                 // 阳光模式
                 // 交给系统自动亮度，不恢复滤镜下的低亮度。
                 GlobalStatus.closeFilter(false);
                 openSystemAutoBrightnessMode();
                 return;
             } else {
-                // 关闭自动亮度
-                closeSystemAutoBrightnessMode();
+                // 首次采样前保留系统亮度模式，避免在阳光下唤醒时短暂关闭自动亮度。
+                if (!Float.isNaN(light)) {
+                    closeSystemAutoBrightnessMode();
+                }
                 GlobalStatus.openFilter();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
                     slider = GlobalStatus.refreshManualBrightness();
                 }
             }
 
-            if (GlobalStatus.light < AppConfig.getLowLightThreshold()
+            if (light < AppConfig.getLowLightThreshold()
                     && GlobalStatus.getRequestedBrightnessProgress() <= AppConfig.MIN_SCREEN_BRIGHTNESS) {
                 // 暗光模式
                 slider = 0f;
