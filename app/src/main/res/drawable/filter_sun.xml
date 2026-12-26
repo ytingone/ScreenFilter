@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original ScreenFilter artwork, distributed under the project MIT license. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#FFD577"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 V34 M35,36 L39,40 M73,36 L69,40 M28,53 H33 M80,53 H75" />
+    <path
+        android:fillColor="#FFD577"
+        android:pathData="M38,56 A16,16 0,1 1,70 56 Z" />
+    <path
+        android:strokeColor="#75F1C3"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M32,64 H76" />
+    <path
+        android:strokeColor="#3DBBA9"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M42,75 H66" />
+</vector>
