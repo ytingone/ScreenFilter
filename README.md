@@ -18,11 +18,9 @@ P.S. 在 Google Play 上新发布的[屏幕调光器 — 减少闪烁](https://p
 
 ## 下载地址
 
-下载链接 1：github release
-<https://github.com/cjyyx/ScreenFilter/releases>
+[从 GitHub Releases 下载本分支的 APK](https://github.com/ytingone/ScreenFilter/releases)
 
-下载链接 2：123云盘
-<https://www.123pan.com/s/Be4Hjv-fUUtv.html>
+本分支与 [cjyyx 原版](https://github.com/cjyyx/ScreenFilter) 使用相同包名和不同签名，无法直接覆盖安装。切换分支前请记录设置，卸载会清除应用数据。
 
 ## 应用原理
 
