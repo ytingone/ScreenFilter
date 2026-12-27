@@ -49,7 +49,6 @@ public class AppAccessibilityService extends AccessibilityService {
         AppConfig.init(getApplicationContext());
 
         GlobalStatus.init(this);
-//        addTimer();
     }
 
     @Override
@@ -115,22 +114,6 @@ public class AppAccessibilityService extends AccessibilityService {
         sensorManager.registerListener(lightSensorListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
     }
 
-//    private void addTimer() {
-//        AppAccessibilityService appAccessibilityService = this;
-//
-//        Timer timer = new Timer();
-//        TimerTask task = new TimerTask() {
-//            @Override
-//            public void run() {
-//                if (GlobalStatus.isFilterOpenMode() && GlobalStatus.light < GlobalStatus.getHighLightThreshold()) {
-//                    // 滤镜打开模式，以及光照没有超过阈值的情况下，确保滤镜打开
-//                    GlobalStatus.openFilter();
-//                }
-//            }
-//        };
-//        timer.schedule(task, 0, 10000);
-//    }
-
     /**
      * 获取系统亮度条的 progress
      */
@@ -146,11 +129,6 @@ public class AppAccessibilityService extends AccessibilityService {
         } catch (Settings.SettingNotFoundException e) {
             e.printStackTrace();
         }
-
-//        Log.d("ccjy", String.format(
-//                "读取到系统亮度条为 %d",
-//                getVal
-//        ));
 
         return getVal;
     }
@@ -255,11 +233,6 @@ public class AppAccessibilityService extends AccessibilityService {
         float b = Math.min(1f, Math.max(0f, brightness));
         int bv = (int) (b * AppConfig.SETTING_SCREEN_BRIGHTNESS + 0.5f);
         setSystemBrightnessProgress(bv);
-
-//        Log.d("ccjy", String.format(
-//                "setSystemBrightnessProgress: 设置系统亮度条对应的亮度为 %.1f %%, 注入系统亮度条 %d",
-//                brightness * 100, bv
-//        ));
     }
 
     public boolean isReady() {

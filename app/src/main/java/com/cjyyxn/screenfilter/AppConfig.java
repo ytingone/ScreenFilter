@@ -1,6 +1,5 @@
 package com.cjyyxn.screenfilter;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -14,7 +13,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 
-@SuppressLint("StaticFieldLeak")
 public class AppConfig {
 
     // 一些常数
@@ -72,7 +70,6 @@ public class AppConfig {
     private static final boolean default_intelligentBrightnessOpenMode = true;
     private static final boolean default_hideInMultitaskingInterface = true;
 
-    private static Context context = null;
     private static SharedPreferences shared = null;
     private static SharedPreferences.Editor editor = null;
     // 配置
@@ -278,7 +275,6 @@ public class AppConfig {
     }
 
     public static void init(Context c) {
-        context = c;
         shared = c.getSharedPreferences("share", Context.MODE_PRIVATE);
         editor = shared.edit();
 

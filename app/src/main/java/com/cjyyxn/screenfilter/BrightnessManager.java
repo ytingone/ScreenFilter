@@ -91,16 +91,6 @@ public class BrightnessManager {
             }
         }
 
-//        Log.d("ccjy", String.format(
-//                "已知最小硬件亮度 %.1f %%, 最大滤镜不透明度 %.1f %%, 要求设置实际亮度 %.1f %%",
-//                GlobalStatus.getMinHardwareBrightness() * 100, GlobalStatus.getMaxFilterOpacity() * 100, brightness * 100
-//        ));
-
-//        Log.d("ccjy", String.format(
-//                "计算得需设置硬件亮度 %.1f %%, 滤镜不透明度 %.1f %%",
-//                sb * 100, fo * 100
-//        ));
-
         if (animate) {
             GlobalStatus.animateBrightness(sb, fo);
         } else {
