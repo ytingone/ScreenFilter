@@ -269,6 +269,14 @@ public class AppConfig {
         }
     }
 
+    public static SharedPreferences getPreferences(Context context) {
+        // 快捷设置磁贴可能比主界面和无障碍服务更早启动。
+        if (shared == null) {
+            init(context);
+        }
+        return shared;
+    }
+
     public static void init(Context c) {
         context = c;
         shared = c.getSharedPreferences("share", Context.MODE_PRIVATE);

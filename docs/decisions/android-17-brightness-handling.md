@@ -160,4 +160,6 @@ can briefly lower display brightness before the callback restores the minimum.
 With the overlay visibly dimming the screen, revoke permission to modify
 system settings. Check that the overlay disappears immediately. Turn off
 the filter from Quick Settings, grant permission again and verify that
-the overlay stays closed.
+the overlay stays closed. With both modes enabled, turning off the filter
+should update both tiles immediately. Close and reopen Quick Settings
+and check that both tiles still reflect the app settings.
