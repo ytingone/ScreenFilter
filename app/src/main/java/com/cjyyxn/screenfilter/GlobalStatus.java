@@ -79,14 +79,19 @@ public class GlobalStatus {
         return appAccessibilityService.needsWriteCheck();
     }
 
-    static boolean refreshDisplayPower() {
+    static boolean refreshFilterState() {
         boolean active = DisplayPower.active(appAccessibilityService);
         appAccessibilityService.setLightSensorActive(active);
-        if (!active) {
-            // 熄屏和 AOD 期间移除窗口并取消待执行的窗口更新，保留亮度请求供唤醒时核对。
+        boolean ready = isReady();
+        if (!ready) {
+            // 写入权限被撤销后，丢弃旧请求，不能再尝试恢复系统亮度。
+            appAccessibilityService.releaseMinimumBrightness(false);
+        }
+        if (!active || !ready) {
+            // 仅熄屏或进入 AOD 时保留亮度请求，唤醒后再核对。
             filterViewManager.dispose();
         }
-        return active;
+        return active && ready;
     }
 
     static boolean trySetRawLight(float lux) {
@@ -142,10 +147,10 @@ public class GlobalStatus {
     }
 
     static void closeFilter(boolean restoreBrightness) {
-        if (!isReady()) {
+        if (!isAccessibility()) {
             return;
         }
-        appAccessibilityService.releaseMinimumBrightness(restoreBrightness);
+        appAccessibilityService.releaseMinimumBrightness(restoreBrightness && appAccessibilityService.isReady());
         filterViewManager.close();
     }
 

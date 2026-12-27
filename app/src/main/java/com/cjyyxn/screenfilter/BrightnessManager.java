@@ -114,11 +114,12 @@ public class BrightnessManager {
     }
 
     private void update() {
-        if (!GlobalStatus.refreshDisplayPower()) {
+        if (!GlobalStatus.refreshFilterState()) {
             intelligentBrightnessState = IntelligentBrightnessState.SMOOTH_LIGHT;
+            GlobalStatus.notifyBrightnessChanged();
             return;
         }
-        if (!AppConfig.isFilterOpenMode() || AppConfig.isTempControlMode() || !GlobalStatus.isReady()) {
+        if (!AppConfig.isFilterOpenMode() || AppConfig.isTempControlMode()) {
             GlobalStatus.notifyBrightnessChanged();
             return;
         }

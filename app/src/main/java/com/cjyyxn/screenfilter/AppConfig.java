@@ -220,14 +220,10 @@ public class AppConfig {
     }
 
     public static void setFilterOpenMode(boolean filterOpenMode) {
-        if (GlobalStatus.isReady()) {
-            AppConfig.filterOpenMode = filterOpenMode;
-            if (!filterOpenMode) {
-                GlobalStatus.closeFilter();
-                setIntelligentBrightnessOpenMode(false);
-            }
-        } else {
-            AppConfig.filterOpenMode = false;
+        AppConfig.filterOpenMode = filterOpenMode && GlobalStatus.isReady();
+        if (!filterOpenMode) {
+            GlobalStatus.closeFilter();
+            setIntelligentBrightnessOpenMode(false);
         }
         editor.putBoolean("filterOpenMode", AppConfig.filterOpenMode);
         applyBrightnessSettings();

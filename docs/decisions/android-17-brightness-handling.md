@@ -91,6 +91,12 @@ the target. A changed slider takes precedence. Closing before a write
 arrives can leave the display at the minimum if Android completes it later.
 Entering sunlight discards the saved request and enables automatic brightness.
 
+Revoking permission to modify system settings removes the overlay and
+discards any pending brightness request, including during a preview or
+while the display sleeps. The system slider may stay at the minimum
+because restoring it requires write permission. Turning the filter off
+still works and prevents it from reopening when permission returns.
+
 ## Overlay and intelligent brightness
 
 Both control modes let the overlay window follow system brightness.
@@ -150,3 +156,8 @@ On a device, try the example table using both sliders. Check rapid changes
 across the minimum, lowering the minimum to zero, closing during a pending
 write, screenshots, intelligent mode and sunlight transitions. Android
 can briefly lower display brightness before the callback restores the minimum.
+
+With the overlay visibly dimming the screen, revoke permission to modify
+system settings. Check that the overlay disappears immediately. Turn off
+the filter from Quick Settings, grant permission again and verify that
+the overlay stays closed.
