@@ -256,11 +256,6 @@ public class GlobalStatus {
                 ? BrightnessFloor.toLinear(slider) : slider;
     }
 
-    static float linearToSlider(float brightness) {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
-                ? BrightnessFloor.toSlider(brightness) : brightness;
-    }
-
     /**
      * 设置系统亮度条
      * 与 AppConfig.SETTING_SCREEN_BRIGHTNESS 有关

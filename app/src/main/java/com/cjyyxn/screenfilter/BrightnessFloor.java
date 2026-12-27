@@ -60,6 +60,10 @@ final class BrightnessFloor {
                 : (float) (0.17883277 * Math.log(value - 0.28466892) + 0.55991073);
     }
 
+    static float roundedSlider(float brightness) {
+        return Math.round(toSlider(brightness) * MAX_PROGRESS) / (float) MAX_PROGRESS;
+    }
+
     float opacity(float maxOpacity, boolean intelligent) {
         if (requested >= target) {
             return 0f;

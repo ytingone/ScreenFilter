@@ -25,6 +25,19 @@ public class BrightnessFloorTest {
     }
 
     @Test
+    public void onlyAnExplicitRequestCanClearDimmingAtAnUnchangedMinimum() {
+        floor.update(50, 500, 0.5f);
+        assertEquals(-1, refresh(500, 0.5f));
+        assertEquals(50, floor.requestedProgress(500));
+        assertTrue(floor.opacity(0.8f, false) > 0f);
+
+        assertEquals(-1, floor.update(500, 500, 0.5f));
+        assertEquals(500, floor.requestedProgress(500));
+        assertEquals(0f, floor.opacity(0.8f, false), 0f);
+        assertEquals(-1, floor.release(500));
+    }
+
+    @Test
     public void manualSliderUsesAndroidCurveUpToMinimum() {
         floor.update(0, 0, 0.94f);
         assertEquals(0.9f, floor.opacity(0.9f, false), 0f);
@@ -87,6 +100,10 @@ public class BrightnessFloorTest {
         assertTrue(floor.needsWriteCheck());
         assertEquals(500, refresh(100, 0.5f));
         assertFalse(floor.needsWriteCheck());
+        assertEquals(-1, refresh(100, 0.5f));
+        assertFalse(floor.needsWriteCheck());
+        assertEquals(100, floor.requestedProgress(100));
+        assertTrue(floor.opacity(0.9f, false) > 0f);
         assertEquals(100, floor.requestedProgress(500));
     }
 
