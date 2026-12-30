@@ -84,10 +84,20 @@ current percentage and serializes updates to the floor.
 ## When control changes hands
 
 [BrightnessMonitor][monitor] requests an initial update and watches display
-power, brightness, automatic mode and write access. Older Android versions
-report level changes through the legacy brightness setting. Updates coalesce
-on the main thread. New events, including settings changes and the end of
-temporary control, replace a delayed check.
+power, brightness, automatic mode and write access. On Android 17 and later,
+separate listeners handle power and brightness. An inactive display pauses
+filtering immediately so a quick wake cannot replace a queued sleep update.
+Other updates coalesce on the main thread. Older Android versions report
+level changes through the legacy brightness setting.
+
+When waking from screen off or always-on display with a **manual request
+below the minimum**, ScreenFilter immediately reapplies the saved opacity.
+It waits for 200 ms of unchanged slider readings before applying the rules
+above. The first reading starts the interval. Each distinct reading restarts
+it, and a scheduled check reads the slider even if Android sends no further
+events. During that interval the app keeps its request and defers slider
+writes. A direct app selection or a change to the minimum applies immediately.
+Quick Settings changes during wake can therefore take 200 ms to take effect.
 
 [BrightnessManager][manager] checks power and permission through
 [GlobalStatus][status] even during temporary control. The Quick Settings
@@ -205,6 +215,10 @@ check these interactions on a device.
 4. Revoke write access while dimming. Verify the overlay disappears. Disable
    the filter from Quick Settings and regrant access. The overlay should stay
    closed and both tiles should remain off after reopening Quick Settings.
+5. In manual mode with a 50% minimum, request 5% and lock and unlock the
+   screen. Repeat with always-on display. Check that the app still shows 5%
+   and the overlay is dimmed. Repeat while moving Quick Settings to 60% on
+   wake and check that the app accepts 60% once the slider settles.
 
 [percentage]: https://developer.android.com/reference/android/hardware/display/DisplayManager#BRIGHTNESS_UNIT_PERCENTAGE
 [write]: <https://developer.android.com/reference/android/hardware/display/DisplayManager#setBrightness(int,%20float,%20int)>

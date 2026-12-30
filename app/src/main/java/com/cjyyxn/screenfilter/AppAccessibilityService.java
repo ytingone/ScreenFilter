@@ -141,6 +141,16 @@ public class AppAccessibilityService extends AccessibilityService {
         return brightnessFloor.needsWriteCheck();
     }
 
+    synchronized void onScreenOff() {
+        if (!AppConfig.isIntelligentBrightnessOpenMode()) {
+            brightnessFloor.onScreenOff();
+        }
+    }
+
+    synchronized long wakeCheckAt() {
+        return brightnessFloor.wakeCheckAt();
+    }
+
     public synchronized int getRequestedBrightnessProgress() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && AppConfig.isFilterOpenMode()) {
             return brightnessFloor.requestedProgress(getSystemBrightnessProgress());
@@ -181,14 +191,14 @@ public class AppAccessibilityService extends AccessibilityService {
         if (AppConfig.isTempControlMode() || !isFilteringActive()) {
             return systemProgress;
         }
-        int progress = brightnessFloor.requestedProgress(systemProgress);
-        applyBrightnessProgress(progress, systemProgress);
-        return progress;
+        int target = brightnessFloor.refreshManual(systemProgress, AppConfig.getMinHardwareBrightness(),
+                SystemClock.uptimeMillis());
+        writeTargetIfNeeded(target);
+        return brightnessFloor.requestedProgress(systemProgress);
     }
 
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    private void applyBrightnessProgress(int progress, int systemProgress) {
-        int target = brightnessFloor.update(progress, systemProgress, AppConfig.getMinHardwareBrightness());
+    private void writeTargetIfNeeded(int target) {
         if (target >= 0) {
             writeSliderProgress(target);
         }
@@ -203,7 +213,7 @@ public class AppAccessibilityService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             int systemProgress = getSystemBrightnessProgress();
             if (isFilteringActive()) {
-                applyBrightnessProgress(p, systemProgress);
+                writeTargetIfNeeded(brightnessFloor.update(p, systemProgress, AppConfig.getMinHardwareBrightness()));
             } else {
                 brightnessFloor.clear();
                 if (p != systemProgress) {

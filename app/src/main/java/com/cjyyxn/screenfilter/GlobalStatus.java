@@ -79,6 +79,10 @@ public class GlobalStatus {
         return appAccessibilityService.needsWriteCheck();
     }
 
+    static long wakeCheckAt() {
+        return appAccessibilityService.wakeCheckAt();
+    }
+
     static boolean refreshFilterState() {
         boolean active = DisplayPower.active(appAccessibilityService);
         appAccessibilityService.setLightSensorActive(active);
@@ -86,6 +90,8 @@ public class GlobalStatus {
         if (!ready) {
             // 写入权限被撤销后，丢弃旧请求，不能再尝试恢复系统亮度。
             appAccessibilityService.releaseMinimumBrightness(false);
+        } else if (!active) {
+            appAccessibilityService.onScreenOff();
         }
         if (!active || !ready) {
             // 仅熄屏或进入 AOD 时保留亮度请求，唤醒后再核对。

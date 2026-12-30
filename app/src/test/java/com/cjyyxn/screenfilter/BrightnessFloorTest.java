@@ -10,7 +10,7 @@ public class BrightnessFloorTest {
     private final BrightnessFloor floor = new BrightnessFloor();
 
     private int refresh(int system, float minimum) {
-        return floor.update(floor.requestedProgress(system), system, minimum);
+        return floor.refreshManual(system, minimum, 0);
     }
 
     @Test
@@ -182,6 +182,102 @@ public class BrightnessFloorTest {
         assertEquals(-1, refresh(500, 0.5f));
         assertEquals(50, floor.requestedProgress(500));
         assertTrue(floor.opacity(0.9f, false) > 0f);
+    }
+
+    @Test
+    public void wakeTransientReturningToMinimumKeepsDimming() {
+        floor.update(50, 500, 0.5f);
+        float opacity = floor.opacity(0.9f, false);
+        floor.onScreenOff();
+
+        assertEquals(-1, floor.refreshManual(501, 0.5f, 1000));
+        assertEquals(50, floor.requestedProgress(501));
+        assertEquals(opacity, floor.opacity(0.9f, false), 0f);
+        assertEquals(-1, floor.refreshManual(500, 0.5f, 1100));
+        assertEquals(-1, floor.refreshManual(500, 0.5f, 1300));
+        assertEquals(50, floor.requestedProgress(500));
+        assertEquals(opacity, floor.opacity(0.9f, false), 0f);
+        assertEquals(0, floor.wakeCheckAt());
+
+        assertEquals(-1, floor.refreshManual(501, 0.5f, 1301));
+        assertEquals(501, floor.requestedProgress(501));
+    }
+
+    @Test
+    public void onlyDistinctWakeReadingsRestartTheQuietInterval() {
+        floor.update(50, 500, 0.5f);
+        floor.onScreenOff();
+        assertEquals(-1, floor.refreshManual(500, 0.5f, 0));
+        assertEquals(200, floor.wakeCheckAt());
+        assertEquals(-1, floor.refreshManual(498, 0.5f, 100));
+        assertEquals(300, floor.wakeCheckAt());
+        assertEquals(-1, floor.refreshManual(600, 0.5f, 180));
+        assertEquals(-1, floor.refreshManual(600, 0.5f, 379));
+        assertEquals(50, floor.requestedProgress(600));
+        assertEquals(380, floor.wakeCheckAt());
+        assertEquals(-1, floor.refreshManual(600, 0.5f, 380));
+        assertEquals(600, floor.requestedProgress(600));
+        assertEquals(0f, floor.opacity(0.9f, false), 0f);
+        assertEquals(0, floor.wakeCheckAt());
+    }
+
+    @Test
+    public void anotherSleepRestartsRecoveryAndStableDimmingReappliesTheFloor() {
+        floor.update(50, 500, 0.5f);
+        floor.onScreenOff();
+        assertEquals(-1, floor.refreshManual(300, 0.5f, 0));
+        floor.onScreenOff();
+        assertEquals(0, floor.wakeCheckAt());
+        assertEquals(-1, floor.refreshManual(300, 0.5f, 1000));
+        assertEquals(50, floor.requestedProgress(300));
+        assertEquals(500, floor.refreshManual(300, 0.5f, 1200));
+        assertEquals(300, floor.requestedProgress(500));
+        assertTrue(floor.needsWriteCheck());
+    }
+
+    @Test
+    public void explicitSelectionMinimumChangeAndReleaseOverrideWakeReadings() {
+        floor.update(50, 500, 0.5f);
+        floor.onScreenOff();
+        floor.refreshManual(501, 0.5f, 0);
+        assertEquals(800, floor.update(800, 501, 0.5f));
+        assertEquals(0, floor.wakeCheckAt());
+        assertEquals(800, floor.requestedProgress(501));
+
+        floor.update(50, 500, 0.5f);
+        floor.onScreenOff();
+        floor.refreshManual(501, 0.5f, 0);
+        assertEquals(50, floor.refreshManual(501, 0f, 10));
+        assertEquals(0, floor.wakeCheckAt());
+
+        floor.update(50, 500, 0.5f);
+        floor.onScreenOff();
+        floor.refreshManual(501, 0.5f, 0);
+        assertEquals(-1, floor.release(501));
+        assertEquals(0, floor.wakeCheckAt());
+        assertEquals(500, floor.requestedProgress(500));
+    }
+
+    @Test
+    public void wakeWithoutRetainedDimmingAcceptsQuickSettingsImmediately() {
+        floor.onScreenOff();
+        assertEquals(-1, floor.refreshManual(800, 0.5f, 0));
+        floor.onScreenOff();
+        assertEquals(500, floor.refreshManual(300, 0.5f, 1000));
+        assertEquals(300, floor.requestedProgress(500));
+        assertEquals(0, floor.wakeCheckAt());
+    }
+
+    @Test
+    public void provisionalReadingsDoNotConsumePendingWriteRetry() {
+        assertEquals(500, floor.update(50, 300, 0.5f));
+        floor.onScreenOff();
+        assertEquals(-1, floor.refreshManual(300, 0.5f, 0));
+        assertEquals(-1, floor.refreshManual(300, 0.5f, 100));
+        assertEquals(-1, floor.refreshManual(300, 0.5f, 200));
+        assertTrue(floor.needsWriteCheck());
+        assertEquals(500, floor.refreshManual(300, 0.5f, 400));
+        assertFalse(floor.needsWriteCheck());
     }
 
     @Test

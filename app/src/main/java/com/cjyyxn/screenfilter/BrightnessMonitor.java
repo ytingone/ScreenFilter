@@ -11,6 +11,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Display;
 
@@ -19,11 +20,28 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable update;
     private boolean running;
+    private final DisplayManager.DisplayListener powerListener = new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayChanged(int displayId) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                onPowerChanged();
+            }
+        }
+
+        @Override
+        public void onDisplayAdded(int displayId) {
+        }
+
+        @Override
+        public void onDisplayRemoved(int displayId) {
+        }
+    };
+
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             // 电源广播与显示状态变化可能乱序，由更新任务读取最新状态。
-            requestUpdate();
+            onPowerChanged();
         }
     };
 
@@ -46,12 +64,14 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         resolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
                 false, settingsObserver);
         DisplayManager displays = context.getSystemService(DisplayManager.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            long events = DisplayManager.EVENT_TYPE_DISPLAY_STATE;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                events |= DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS;
-            }
-            displays.registerDisplayListener(context.getMainExecutor(), events, this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            displays.registerDisplayListener(context.getMainExecutor(),
+                    DisplayManager.EVENT_TYPE_DISPLAY_STATE, powerListener);
+            displays.registerDisplayListener(context.getMainExecutor(),
+                    DisplayManager.EVENT_TYPE_DISPLAY_BRIGHTNESS, this);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            displays.registerDisplayListener(context.getMainExecutor(),
+                    DisplayManager.EVENT_TYPE_DISPLAY_STATE, this);
         } else {
             displays.registerDisplayListener(this, handler);
         }
@@ -72,9 +92,24 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         running = false;
         handler.removeCallbacksAndMessages(null);
         context.getContentResolver().unregisterContentObserver(settingsObserver);
-        context.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
+        DisplayManager displays = context.getSystemService(DisplayManager.class);
+        displays.unregisterDisplayListener(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            displays.unregisterDisplayListener(powerListener);
+        }
         context.unregisterReceiver(screenReceiver);
         context.getSystemService(AppOpsManager.class).stopWatchingMode(permissionObserver);
+    }
+
+    // 熄屏时立即暂停，避免与紧接着的亮度或唤醒事件合并而丢失这次休眠。
+    private void onPowerChanged() {
+        if (running && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                && !DisplayPower.active(context)) {
+            handler.removeCallbacks(update);
+            update.run();
+        } else {
+            requestUpdate();
+        }
     }
 
     // 同一轮的事件只处理一次，新事件也会取代尚未执行的延迟检查。
@@ -86,8 +121,12 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
     }
 
     void checkLater() {
+        checkAt(SystemClock.uptimeMillis() + 200);
+    }
+
+    void checkAt(long uptimeMillis) {
         if (running && !handler.hasCallbacks(update)) {
-            handler.postDelayed(update, 200);
+            handler.postAtTime(update, uptimeMillis);
         }
     }
 

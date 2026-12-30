@@ -99,7 +99,10 @@ public class BrightnessManager {
             smoother.clear();
         } else if (!AppConfig.isTempControlMode()) {
             updateBrightness();
-            if (GlobalStatus.needsWriteCheck()) {
+            long wakeCheckAt = GlobalStatus.wakeCheckAt();
+            if (wakeCheckAt > 0) {
+                monitor.checkAt(wakeCheckAt);
+            } else if (GlobalStatus.needsWriteCheck()) {
                 monitor.checkLater();
             }
         }

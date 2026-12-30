@@ -4,17 +4,50 @@ package com.cjyyxn.screenfilter;
 final class BrightnessFloor {
     private static final int MAX_PROGRESS = 100 * AppConfig.STEPS_PER_PERCENT;
     private static final int RETRY_AFTER_UPDATES = 2;
+    private static final long WAKE_SETTLE_MS = 200;
 
     private int requested = -1;
     private int target = -1;
     private int beforeWrite = -1;
     private int previousTarget = -1;
     private int unchangedUpdates;
+    private boolean settlingAfterWake;
+    private int wakeProgress;
+    private long wakeCheckAt;
 
-    // 读取界面状态不会消耗重试次数。其他位置的变化视为快捷设置输入。
+    // 界面读取不确认唤醒后的读数，也不消耗写入重试次数。
     int requestedProgress(int systemProgress) {
-        return systemProgress == target || systemProgress == beforeWrite || systemProgress == previousTarget
+        return settlingAfterWake || systemProgress == target
+                || systemProgress == beforeWrite || systemProgress == previousTarget
                 ? requested : systemProgress;
+    }
+
+    void onScreenOff() {
+        settlingAfterWake = requested < target;
+        wakeCheckAt = 0;
+    }
+
+    long wakeCheckAt() {
+        return settlingAfterWake ? wakeCheckAt : 0;
+    }
+
+    // 唤醒时系统亮度范围可能短暂变化。读数稳定前沿用原请求，不改写滑块。
+    int refreshManual(int systemProgress, float minimum, long now) {
+        if (settlingAfterWake) {
+            if (Math.round(minimum * MAX_PROGRESS) != target) {
+                // 用户修改下限时立即按保留的请求重新计算。
+                return update(requested, systemProgress, minimum);
+            }
+            if (wakeCheckAt == 0 || wakeProgress != systemProgress) {
+                wakeProgress = systemProgress;
+                wakeCheckAt = now + WAKE_SETTLE_MS;
+            }
+            if (now < wakeCheckAt) {
+                return -1;
+            }
+            settlingAfterWake = false;
+        }
+        return update(requestedProgress(systemProgress), systemProgress, minimum);
     }
 
     boolean needsWriteCheck() {
@@ -23,6 +56,7 @@ final class BrightnessFloor {
 
     // 返回要写入的滑块进度，-1 表示无需写入。
     int update(int progress, int systemProgress, float minimum) {
+        settlingAfterWake = false;
         requested = progress;
         int next = Math.max(progress, Math.round(minimum * MAX_PROGRESS));
         boolean unchanged = systemProgress == beforeWrite;
@@ -87,6 +121,7 @@ final class BrightnessFloor {
     }
 
     void clear() {
+        settlingAfterWake = false;
         requested = -1;
         target = -1;
         beforeWrite = -1;
