@@ -20,6 +20,7 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable update;
     private boolean running;
+    private boolean brightnessEvent;
     private final DisplayManager.DisplayListener powerListener = new DisplayManager.DisplayListener() {
         @Override
         public void onDisplayChanged(int displayId) {
@@ -90,6 +91,7 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
 
     void stop() {
         running = false;
+        brightnessEvent = false;
         handler.removeCallbacksAndMessages(null);
         context.getContentResolver().unregisterContentObserver(settingsObserver);
         DisplayManager displays = context.getSystemService(DisplayManager.class);
@@ -105,6 +107,7 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
     private void onPowerChanged() {
         if (running && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
                 && !DisplayPower.active(context)) {
+            brightnessEvent = false;
             handler.removeCallbacks(update);
             update.run();
         } else {
@@ -130,9 +133,18 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         }
     }
 
+    boolean takeBrightnessEvent() {
+        boolean changed = brightnessEvent;
+        brightnessEvent = false;
+        return changed;
+    }
+
     @Override
     public void onDisplayChanged(int displayId) {
-        if (displayId == Display.DEFAULT_DISPLAY) {
+        if (running && displayId == Display.DEFAULT_DISPLAY) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                brightnessEvent = true;
+            }
             requestUpdate();
         }
     }

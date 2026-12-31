@@ -65,13 +65,29 @@ The [brightness event][event] delivers a [display ID][callback]. It carries
 no writer identity or receipt for a particular write. The service reads the
 current percentage and serializes updates to the floor.
 
+Brightness events trigger a read on the main thread. Several events can
+share a read. For example, Android can apply a correction to 50% and
+Quick Settings can select 10% again before ScreenFilter reads either
+change. The service then sees only 10%.
+
+When the slider is below the minimum, ScreenFilter sends the first
+correction immediately and schedules a read 200 ms later. This interval
+limits repeated writes to the same target. Further taps update the
+requested dimming immediately and keep the original deadline. A new
+selection above the minimum cancels the floor check. Brightness events
+at or above the minimum do not start a new 200 ms interval.
+
 - **Target observed.** Keep the request and clear pending history. Another
-  app request below that same floor changes only the overlay.
-- **Pre-write reading unchanged.** Keep the latest request. Retry once on
-  the second unchanged update for that target. UI reads never count.
-  Checks are due about 200 and 400 ms after the write. Other updates can
-  bring them forward. The retry ends timed write checks. Even if it fails
-  silently, keep the request and opacity until another input changes them.
+  app request below that same floor changes only the overlay. If the slider
+  reads the minimum within 200 ms of a correction or retry, check it again
+  at the end of that interval to catch a late Quick Settings change.
+- **Pre-write reading unchanged.** Keep the latest request. If the slider
+  is still below the minimum at the deadline, retry once. A fresh display
+  brightness event can trigger another correction at the same position,
+  immediately if the interval has passed or at the existing deadline.
+  UI reads, sensor updates and the timed check itself cannot restart
+  retries. If the reading stays unchanged and no further brightness events
+  arrive, floor checks stop after the retry.
 - **Target replaced while pending.** Send the replacement even when it
   equals the current reading. For example, a pending raise to 80% followed
   by dimming back to 5% must send 50% again. A late 80% can trigger a
@@ -203,11 +219,14 @@ power][pt] tests cover interpolation, noisy light and sleep.
 On Android 17+, [SystemBrightnessTest][system-test] checks percentage
 readback and callbacks. Its write test requires manual system brightness,
 write access and a disabled filter. [BrightnessMonitorTest][monitor-test]
-checks cancellation and late callbacks. With the filter **enabled**, also
-check these interactions on a device.
+checks coalesced events, scheduled reads, cancellation and late callbacks.
+With the filter **enabled**, also check these interactions on a device.
 
 1. Run the table in the app. For each Quick Settings row start at a distinct
    settled position. Then repeat the unchanged 50% case after dimming to 5%.
+   Tap 10% repeatedly in Quick Settings. Check that the slider returns to
+   50% and the app still shows 10%. Repeat and finish at 80% to check that
+   the last selection sticks.
 2. Raise and dim rapidly. Lower the minimum to zero, take a screenshot and
    close during a pending write in separate runs. Watch for late writes.
 3. Hold light steady during intelligent dimming, then cross the sunlight

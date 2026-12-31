@@ -75,12 +75,12 @@ public class GlobalStatus {
         }
     }
 
-    static boolean needsWriteCheck() {
-        return appAccessibilityService.needsWriteCheck();
+    static void onBrightnessEvent() {
+        appAccessibilityService.onBrightnessEvent();
     }
 
-    static long wakeCheckAt() {
-        return appAccessibilityService.wakeCheckAt();
+    static long nextBrightnessCheckAt() {
+        return appAccessibilityService.nextBrightnessCheckAt();
     }
 
     static boolean refreshFilterState() {

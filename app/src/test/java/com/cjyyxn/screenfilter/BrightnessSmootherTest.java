@@ -12,13 +12,13 @@ public class BrightnessSmootherTest {
     @Test
     public void overlayOnlyStepsDoNotTreatTheirOwnRoundedRequestsAsUserInput() {
         BrightnessFloor floor = new BrightnessFloor();
-        floor.update(0, 500, 0.5f);
+        floor.update(0, 500, 0.5f, 0);
         smoother.reset(0f);
 
         assertTrue(smoother.step(0f, 0.08f, 0.01f, 0.01f));
         assertEquals(0.04f, smoother.brightness(), 0.00001f);
         assertEquals(0.346f, smoother.slider(), 0f);
-        assertEquals(-1, floor.update(346, 500, 0.5f));
+        assertEquals(-1, floor.update(346, 500, 0.5f, 0));
 
         assertTrue(smoother.step(floor.requestedProgress(500) / 1000f, 0.08f, 0.01f, 0.01f));
         assertEquals(0.06f, smoother.brightness(), 0.00001f);
@@ -76,7 +76,7 @@ public class BrightnessSmootherTest {
         smoother.reset(0.1f);
         for (int step = 0; step < 20; step++) {
             boolean more = smoother.step(smoother.slider(), 0f, 0f, 0f);
-            assertEquals(-1, floor.update(Math.round(smoother.slider() * 1000), 500, 0.5f));
+            assertEquals(-1, floor.update(Math.round(smoother.slider() * 1000), 500, 0.5f, 0));
             assertEquals(0.8f, floor.opacity(0.8f, true), 0f);
             if (!more) {
                 assertEquals(0f, smoother.slider(), 0f);

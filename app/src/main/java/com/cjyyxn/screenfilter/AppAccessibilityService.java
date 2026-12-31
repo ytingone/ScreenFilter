@@ -137,8 +137,8 @@ public class AppAccessibilityService extends AccessibilityService {
         return brightnessFloor.opacity(AppConfig.getMaxFilterOpacity(), AppConfig.isIntelligentBrightnessOpenMode());
     }
 
-    synchronized boolean needsWriteCheck() {
-        return brightnessFloor.needsWriteCheck();
+    synchronized void onBrightnessEvent() {
+        brightnessFloor.onBrightnessEvent();
     }
 
     synchronized void onScreenOff() {
@@ -147,8 +147,8 @@ public class AppAccessibilityService extends AccessibilityService {
         }
     }
 
-    synchronized long wakeCheckAt() {
-        return brightnessFloor.wakeCheckAt();
+    synchronized long nextBrightnessCheckAt() {
+        return brightnessFloor.nextCheckAt();
     }
 
     public synchronized int getRequestedBrightnessProgress() {
@@ -213,7 +213,8 @@ public class AppAccessibilityService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             int systemProgress = getSystemBrightnessProgress();
             if (isFilteringActive()) {
-                writeTargetIfNeeded(brightnessFloor.update(p, systemProgress, AppConfig.getMinHardwareBrightness()));
+                writeTargetIfNeeded(brightnessFloor.update(p, systemProgress, AppConfig.getMinHardwareBrightness(),
+                        SystemClock.uptimeMillis()));
             } else {
                 brightnessFloor.clear();
                 if (p != systemProgress) {

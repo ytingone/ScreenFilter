@@ -95,21 +95,26 @@ public class BrightnessManager {
     }
 
     private void update() {
+        boolean brightnessEvent = monitor.takeBrightnessEvent();
         if (!GlobalStatus.refreshFilterState() || !AppConfig.isFilterOpenMode()) {
             smoother.clear();
         } else if (!AppConfig.isTempControlMode()) {
-            updateBrightness();
-            long wakeCheckAt = GlobalStatus.wakeCheckAt();
-            if (wakeCheckAt > 0) {
-                monitor.checkAt(wakeCheckAt);
-            } else if (GlobalStatus.needsWriteCheck()) {
+            if (brightnessEvent) {
+                GlobalStatus.onBrightnessEvent();
+            }
+            boolean smoothing = updateBrightness();
+            long nextCheckAt = GlobalStatus.nextBrightnessCheckAt();
+            if (nextCheckAt > 0) {
+                monitor.checkAt(nextCheckAt);
+            } else if (smoothing) {
+                // 只改变滤镜时，系统可能不会发出亮度事件。
                 monitor.checkLater();
             }
         }
         GlobalStatus.notifyBrightnessChanged();
     }
 
-    private void updateBrightness() {
+    private boolean updateBrightness() {
         float light = GlobalStatus.filteredLight();
         boolean intelligent = AppConfig.isIntelligentBrightnessOpenMode() && !Float.isNaN(light);
         if (light > AppConfig.getHighLightThreshold()) {
@@ -120,7 +125,7 @@ public class BrightnessManager {
             if (intelligent && GlobalStatus.getSystemBrightness() < 1f) {
                 GlobalStatus.setSystemBrightnessProgressByBrightness(1f);
             }
-            return;
+            return false;
         }
 
         // 唤醒后在首次采样前只维护下限，保留系统亮度模式。
@@ -136,16 +141,16 @@ public class BrightnessManager {
             slider = darkest ? 0f : slider;
             smoother.reset(slider);
             GlobalStatus.setSliderBrightness(slider);
-            return;
+            return false;
         }
 
+        boolean smoothing = false;
         if (darkest) {
             smoother.reset(0f);
-        } else if (smoother.step(slider, calculateBrightnessByLight(light),
-                AppConfig.getBrightnessAdjustmentIncreaseTolerance(),
-                AppConfig.getBrightnessAdjustmentDecreaseTolerance())) {
-            // 只改变滤镜时，系统可能不会发出亮度事件。
-            monitor.checkLater();
+        } else {
+            smoothing = smoother.step(slider, calculateBrightnessByLight(light),
+                    AppConfig.getBrightnessAdjustmentIncreaseTolerance(),
+                    AppConfig.getBrightnessAdjustmentDecreaseTolerance());
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
@@ -155,6 +160,7 @@ public class BrightnessManager {
             setBrightness(smoother.brightness(), true);
             GlobalStatus.setSystemBrightnessProgressByBrightness(smoother.brightness());
         }
+        return smoothing;
     }
 
     private void openSystemAutoBrightnessMode() {
