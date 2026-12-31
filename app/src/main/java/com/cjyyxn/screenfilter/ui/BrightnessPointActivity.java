@@ -3,6 +3,7 @@ package com.cjyyxn.screenfilter.ui;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -17,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.androidplot.xy.BoundaryMode;
 import com.androidplot.xy.LineAndPointFormatter;
 import com.androidplot.xy.PanZoom;
+import com.androidplot.xy.PointLabelFormatter;
 import com.androidplot.xy.SimpleXYSeries;
 import com.androidplot.xy.StepMode;
 import com.androidplot.xy.XYPlot;
@@ -83,6 +85,10 @@ public class BrightnessPointActivity extends AppCompatActivity {
 
         plot.getLegend().setVisible(false);
 
+        addPlotSeries();
+    }
+
+    private void addPlotSeries() {
         ArrayList<float[]> bpl = AppConfig.getBrightnessPointList();
 
         List<Float> list1 = bpl.stream().map(arr -> arr[0]).collect(Collectors.toList());
@@ -90,28 +96,19 @@ public class BrightnessPointActivity extends AppCompatActivity {
 
         XYSeries series = new SimpleXYSeries(list1, list2, "xxx");
 
-        LineAndPointFormatter seriesFormat =
-                new LineAndPointFormatter(this, R.xml.line_point_formatter_with_labels);
-
+        // AndroidPlot 解析 XML 时可能匹配到不支持的 Paint.setColor(long)。
+        LineAndPointFormatter seriesFormat = new LineAndPointFormatter(
+                0xFF00AA00, 0xFF007700, Color.TRANSPARENT, new PointLabelFormatter(Color.LTGRAY));
+        float density = getResources().getDisplayMetrics().density;
+        seriesFormat.getLinePaint().setStrokeWidth(2 * density);
+        seriesFormat.getVertexPaint().setStrokeWidth(5 * density);
 
         plot.addSeries(series, seriesFormat);
-
     }
 
     private void updatePlot() {
         plot.clear();
-        ArrayList<float[]> bpl = AppConfig.getBrightnessPointList();
-
-        List<Float> list1 = bpl.stream().map(arr -> arr[0]).collect(Collectors.toList());
-        List<Float> list2 = bpl.stream().map(arr -> arr[1] * 100).collect(Collectors.toList());
-
-        XYSeries series = new SimpleXYSeries(list1, list2, "xxx");
-
-        LineAndPointFormatter seriesFormat =
-                new LineAndPointFormatter(this, R.xml.line_point_formatter_with_labels);
-
-
-        plot.addSeries(series, seriesFormat);
+        addPlotSeries();
         plot.redraw();
     }
 
