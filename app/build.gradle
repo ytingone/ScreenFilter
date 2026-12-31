@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId "com.cjyyxn.screenfilter"
         minSdk 29
-        targetSdk 33
+        targetSdk 37
         versionCode 9
         versionName "1.7.1"
 

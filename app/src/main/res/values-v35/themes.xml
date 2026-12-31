@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.ScreenFilter" parent="Base.Theme.ScreenFilter">
+        <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
+        <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
+    </style>
+</resources>
