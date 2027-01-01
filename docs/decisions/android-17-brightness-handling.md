@@ -4,21 +4,20 @@
 
 On Android 17 (API 37) and later, ScreenFilter reads and writes the default
 display's brightness level through `DisplayManager` using
-[`BRIGHTNESS_UNIT_PERCENTAGE`][percentage]. The minimum in both control modes
-is a **best-effort floor on the system slider**. A Quick Settings change can
-briefly take the display below it before ScreenFilter responds. Android can
-also [adjust a write][write] to meet system constraints.
+[`BRIGHTNESS_UNIT_PERCENTAGE`][percentage]. In both modes the minimum now
+applies to the [accessibility window][window]. Manual Quick Settings changes
+only update the overlay. The app slider and intelligent control still write
+their requested percentages to Android, including values below the minimum.
 
 The percentage APIs and brightness event [arrived in SDK 36.1][api-diff].
 The API 37 cutoff is a compatibility choice. Android 16 and earlier keep
 integer settings (assumed maximum 128 on detected MIUI, 255 otherwise),
 a linear minimum and a window brightness override.
 
-**Existing settings keep their numeric value.** A saved 50% minimum now
-means 50% on the slider. The old 50% linear minimum could put the slider
-near 94% on the original test device. Recheck any OLED dimming threshold
-on the device. The available range changes with display conditions, so a
-fixed slider position cannot guarantee fixed luminance or flicker behavior.
+**Existing settings keep their numeric value.** A 50% minimum still means
+that filtering begins below the 50% slider position. Check the actual OLED
+dimming threshold again on the device. Android can [adjust a write][write]
+or limit a window override.
 
 ### Why one reading
 
@@ -35,67 +34,55 @@ brightness.
 
 ## What the two sliders mean
 
-[BrightnessFloor][floor] tracks the **request** shown in ScreenFilter and
-the **target** sent to Android. The target is the greater of the request
-and the minimum. The **observed** slider can lag behind. ScreenFilter
-calculates opacity from the request and target even while a write is pending.
+[BrightnessFloor][floor] converts the minimum to a linear window brightness
+when the request is below it. At or above the minimum it releases the override
+and makes the filter transparent. A zero minimum always follows the system.
 
-With manual filtering active and the minimum at 50%, select each value
-**in ScreenFilter**. After Android accepts the target, expect these results.
+With manual filtering active and the minimum at 50%, select each value in
+either ScreenFilter or Quick Settings. Once the system accepts the selection,
+both sliders should agree.
 
-| App request | System slider | Overlay |
-|---:|---:|---|
-| 0% | 50% | Maximum configured opacity |
-| 5% | 50% | Dimmed |
-| 50% | 50% | Transparent |
-| 80% | 80% | Transparent |
+| Both sliders | Window brightness request | Overlay |
+|---:|---|---|
+| 0% | 0.0833 | Maximum configured opacity |
+| 5% | 0.0833 | Dimmed |
+| 50% | Follow system | Transparent |
+| 80% | Follow system | Transparent |
 
-Quick Settings can supply a new request only through an observed change.
-After requesting 5%, seeing the same 50% again keeps the overlay dimmed.
-Select 50% in ScreenFilter to clear it. Moving Quick Settings from a
-settled 80% to 50% also clears it.
+Android 17 [reads the saved setting][display-service] separately from the
+[window override][root-window]. The system maps its percentage to the
+currently available brightness range. ScreenFilter uses the normalized
+linear fraction directly as the window value. These can give different
+luminance at the boundary, especially when the available range changes.
+The debug screen reports the window request. Actual panel brightness
+requires an independent measurement.
 
-Setting the minimum to zero removes the floor and its opacity. A retained
-5% request can therefore move the system slider from 50% to 5%. Intelligent
-control can still change brightness.
+### Quick Settings during a window override
+
+The [original Android 17 slider][slider] can block input while a window
+controls brightness. On [Android 17 QPR2][qpr-slider] a feature flag lets
+the user change brightness anyway. The [display controller][controller]
+can then ignore that window's brightness until the override is released.
+The overlay can still report its old brightness and opacity.
+
+When an external change moves between two positions below the minimum,
+ScreenFilter releases the brightness override for one layout pass and
+reapplies the latest target. The overlay stays attached. The display can
+briefly use the slider brightness. A callback with the same slider value
+does not restart this sequence, since changing the override itself can
+produce a callback. A tap that leaves the reported percentage unchanged
+can therefore go undetected.
 
 ## Delayed writes and user input
 
-The [brightness event][event] delivers a [display ID][callback]. It carries
-no writer identity or receipt for a particular write. The service reads the
-current percentage and serializes updates to the floor.
-
-Brightness events trigger a read on the main thread. Several events can
-share a read. For example, Android can apply a correction to 50% and
-Quick Settings can select 10% again before ScreenFilter reads either
-change. The service then sees only 10%.
-
-When the slider is below the minimum, ScreenFilter sends the first
-correction immediately and schedules a read 200 ms later. This interval
-limits repeated writes to the same target. Further taps update the
-requested dimming immediately and keep the original deadline. A new
-selection above the minimum cancels the floor check. Brightness events
-at or above the minimum do not start a new 200 ms interval.
-
-- **Target observed.** Keep the request and clear pending history. Another
-  app request below that same floor changes only the overlay. If the slider
-  reads the minimum within 200 ms of a correction or retry, check it again
-  at the end of that interval to catch a late Quick Settings change.
-- **Pre-write reading unchanged.** Keep the latest request. If the slider
-  is still below the minimum at the deadline, retry once. A fresh display
-  brightness event can trigger another correction at the same position,
-  immediately if the interval has passed or at the existing deadline.
-  UI reads, sensor updates and the timed check itself cannot restart
-  retries. If the reading stays unchanged and no further brightness events
-  arrive, floor checks stop after the retry.
-- **Target replaced while pending.** Send the replacement even when it
-  equals the current reading. For example, a pending raise to 80% followed
-  by dimming back to 5% must send 50% again. A late 80% can trigger a
-  reassertion of 50%. Only the immediately preceding target is tracked,
-  and observing 50% ends that protection.
-- **Other reading.** Treat it as external input, as with Quick Settings.
-  An older write or a system adjustment can look identical. Tracking more
-  past targets would also hide more genuine user selections.
+The [brightness event][event] delivers a [display ID][callback] without a
+writer identity. Several events can share a read. After an app write,
+ScreenFilter remembers the old reading and the immediately preceding target
+for up to 200 ms of manual control. This keeps delayed readings from undoing
+a drag. Reversing a drag while a write is pending can send the original
+position again to supersede the pending write. A different reading takes
+effect immediately. A scheduled read accepts the system value if the
+write remains unconfirmed. There are no minimum corrections or retries.
 
 ## When control changes hands
 
@@ -108,11 +95,11 @@ level changes through the legacy brightness setting.
 
 When waking from screen off or always-on display with a **manual request
 below the minimum**, ScreenFilter immediately reapplies the saved opacity.
-It waits for 200 ms of unchanged slider readings before applying the rules
-above. The first reading starts the interval. Each distinct reading restarts
-it, and a scheduled check reads the slider even if Android sends no further
-events. During that interval the app keeps its request and defers slider
-writes. A direct app selection or a change to the minimum applies immediately.
+It waits for 200 ms of unchanged slider readings before accepting the
+observed value. The first reading starts the interval. Each distinct reading
+restarts it, and a scheduled check reads the slider even if Android sends
+no further events. A direct app selection or a change to the minimum
+applies immediately.
 Quick Settings changes during wake can therefore take 200 ms to take effect.
 
 [BrightnessManager][manager] checks power and permission through
@@ -122,17 +109,11 @@ tiles show the saved switches, so they can stay on while the overlay is hidden.
 | Event | Overlay, request and system control |
 |---|---|
 | Screen off or always-on display | Remove the overlay, stop sampling and clear light history. Retain the request. Recheck the slider when interactive with the default display on or in VR. |
-| Write access revoked | Remove the overlay and discard the request, even during preview or sleep. The slider can stay at the floor. Regranting access resumes from the current slider if the filter is still enabled. |
-| Filter disabled or service disconnected | Release the floor as described below. Disabling also switches off intelligent control. Disconnecting stops the monitor and cancels queued window work. |
-| Screenshot tile | Release the floor and close the overlay temporarily. Re-evaluate the slider when the tile's delay ends. |
+| Write access revoked | Remove the overlay and discard the request, even during preview or sleep. Regranting access resumes from the current slider if the filter is still enabled. |
+| Filter disabled or service disconnected | Remove the overlay and discard the request without changing the slider. Disabling also switches off intelligent control. Disconnecting stops the monitor and cancels queued window work. |
+| Screenshot tile | Close the overlay temporarily. Re-evaluate the slider when the tile's delay ends. |
 | App slider drag or preview | Pause automatic updates. A drag supplies the request directly. The curve editor and debug controls can override window brightness during a preview. |
-| Filtered light above the high threshold | Discard the request without restoring it, close the overlay and enable Android automatic brightness. Manual mode leaves the slider to Android. Intelligent mode requests 100% on updates that read less, outside the floor's retry rules. |
-
-**Releasing the floor** clears the request. Restore a below-floor request
-once, only with write access and only if the slider still reads the target.
-A changed slider takes precedence. Checking and restoring are separate
-operations. Closing cannot cancel a write already sent to Android, so a
-late write can still leave the display at the floor.
+| Filtered light above the high threshold | Discard the request, close the overlay and enable Android automatic brightness. Manual mode leaves the slider to Android. Intelligent mode requests 100% on updates that read less. |
 
 [AmbientLightHistory][light] uses the first valid sample immediately, then
 the median of three samples. After 600 ms of quiet it accepts the latest
@@ -172,8 +153,8 @@ $m$, let $q=G(p)/G(m)$ and let $a$ be maximum opacity.
   below the minimum remains usable down to maximum opacity at zero.
 - Intelligent mode uses $\min(a,1-\sqrt{q})$. The lowest modeled output is
   $G(m)(1-a)^2$. With a 50% minimum and 80% opacity cap, requests from 0%
-  through 10% all reach the cap. A changing request can therefore leave
-  both the system slider and the visible overlay unchanged.
+  through 10% all reach the cap. The slider can move while the
+  visible overlay remains unchanged.
 
 [BrightnessSmoother][smoother] compares the internal linear value with the
 light curve's target. Curve points and tolerances keep their linear units.
@@ -200,18 +181,19 @@ half-step. When Android reports a different integer, the smoother applies
 the selection rule even if the app wrote that value. This can end the
 sequence of half-steps early. The window animation runs separately.
 
-[FilterViewManager][view] keeps the Android 17 overlay window at system
-brightness. Intelligent opacity transitions take 220 ms at normal animation
-speed. A new target can interrupt a fade and start from its current opacity.
+[FilterViewManager][view] applies or releases a window override without
+interpolating through the system default value of −1. Intelligent opacity
+transitions take 220 ms at normal animation speed. A new target can interrupt
+a fade and start from its current opacity.
 An unchanged target leaves the fade running. Manual changes, the first
 frame and corrections to an already violated limit apply immediately.
-On Android 16 and earlier, the window brightness can also interpolate.
+Changes between two explicit window brightness values can also interpolate.
 Animation frames never write the system slider.
 
 ## Verification
 
 Run `./gradlew --max-workers=2 :app:testDebugUnitTest`. [Floor tests][ft]
-cover slider mapping, delayed writes, reversals, retries and release.
+cover slider mapping, overrides, delayed writes, reversals and wake.
 [Smoothing tests][st] exercise rounded requests, user changes, the opacity
 cap and zero tolerance. [Transition][tt], [light history][lt] and [display
 power][pt] tests cover interpolation, noisy light and sleep.
@@ -222,13 +204,14 @@ write access and a disabled filter. [BrightnessMonitorTest][monitor-test]
 checks coalesced events, scheduled reads, cancellation and late callbacks.
 With the filter **enabled**, also check these interactions on a device.
 
-1. Run the table in the app. For each Quick Settings row start at a distinct
-   settled position. Then repeat the unchanged 50% case after dimming to 5%.
-   Tap 10% repeatedly in Quick Settings. Check that the slider returns to
-   50% and the app still shows 10%. Repeat and finish at 80% to check that
-   the last selection sticks.
-2. Raise and dim rapidly. Lower the minimum to zero, take a screenshot and
-   close during a pending write in separate runs. Watch for late writes.
+1. Run the table from both sliders. With intelligent control off and a 50%
+   minimum, go from 25% to 10% in Quick Settings and close the shade.
+   Verify that dimming persists without toggling the filter. Raise to 20%
+   and check that opacity decreases and the window minimum returns.
+2. Drag back and forth across 50% and check for visible brightness jumps or
+   a disabled Quick Settings slider. Lower the minimum to zero, take a
+   screenshot and close the filter in separate runs. Check that the slider
+   stays where you left it. Verify the panel response independently.
 3. Hold light steady during intelligent dimming, then cross the sunlight
    threshold both ways. Check automatic mode, screen off, wake and preview.
 4. Revoke write access while dimming. Verify the overlay disappears. Disable
@@ -239,6 +222,12 @@ With the filter **enabled**, also check these interactions on a device.
    and the overlay is dimmed. Repeat while moving Quick Settings to 60% on
    wake and check that the app accepts 60% once the slider settles.
 
+[slider]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt#200
+[qpr-slider]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-qpr2-release/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt#343
+[controller]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-qpr2-release/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java#764
+[window]: https://developer.android.com/reference/android/view/WindowManager.LayoutParams#screenBrightness
+[display-service]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/core/java/com/android/server/display/DisplayManagerService.java#4564
+[root-window]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/core/java/com/android/server/wm/RootWindowContainer.java#943
 [percentage]: https://developer.android.com/reference/android/hardware/display/DisplayManager#BRIGHTNESS_UNIT_PERCENTAGE
 [write]: <https://developer.android.com/reference/android/hardware/display/DisplayManager#setBrightness(int,%20float,%20int)>
 [api-diff]: https://developer.android.com/sdk/api_diff/36.1/changes/android.hardware.display.DisplayManager

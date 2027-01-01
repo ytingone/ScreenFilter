@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.WindowManager;
 
 import androidx.annotation.MainThread;
+import androidx.core.view.OneShotPreDrawListener;
 
 public class FilterViewManager {
 
@@ -25,6 +26,8 @@ public class FilterViewManager {
     public volatile boolean isOpen;
     private volatile float alpha = 0f;
     private boolean firstFrame;
+    private OneShotPreDrawListener pendingRenewal;
+    private float pendingBrightness;
     private BrightnessTransition transition;
     private final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
 
@@ -93,6 +96,10 @@ public class FilterViewManager {
     @MainThread
     private void removeWindow() {
         animator.cancel();
+        if (pendingRenewal != null) {
+            pendingRenewal.removeListener();
+            pendingRenewal = null;
+        }
         if (isOpen) {
             windowManager.removeView(filterView);
             isOpen = false;
@@ -162,6 +169,21 @@ public class FilterViewManager {
         setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
     }
 
+    void renewWindowBrightness() {
+        mainHandler.post(() -> {
+            if (!isOpen || layoutParams.screenBrightness < 0) {
+                return;
+            }
+            // 两次修改若在同一轮布局前提交，系统会合并它们。保留滤镜，只释放窗口亮度。
+            pendingBrightness = layoutParams.screenBrightness;
+            applyWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+            pendingRenewal = OneShotPreDrawListener.add(filterView, () -> {
+                pendingRenewal = null;
+                applyWindowBrightness(pendingBrightness);
+            });
+        });
+    }
+
     @MainThread
     public boolean followsSystemBrightness() {
         return isOpen && layoutParams.screenBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
@@ -175,7 +197,10 @@ public class FilterViewManager {
     }
 
     private void applyWindowBrightness(float brightness) {
-        if (isOpen && layoutParams.screenBrightness != brightness) {
+        if (pendingRenewal != null) {
+            // 等待布局时仍接收最新目标，包括用户已将亮度调到下限以上的情况。
+            pendingBrightness = brightness;
+        } else if (isOpen && layoutParams.screenBrightness != brightness) {
             layoutParams.screenBrightness = brightness;
             windowManager.updateViewLayout(filterView, layoutParams);
         }

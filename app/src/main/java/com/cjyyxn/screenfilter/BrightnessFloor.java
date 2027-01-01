@@ -1,115 +1,98 @@
 package com.cjyyxn.screenfilter;
 
+import android.view.WindowManager;
+
 // Android 17 起，请求、系统读数和下限都用系统滑块进度（0–1000）。
 final class BrightnessFloor {
     private static final int MAX_PROGRESS = 100 * AppConfig.STEPS_PER_PERCENT;
-    private static final long FLOOR_WRITE_INTERVAL_MS = 200;
-    private static final long WAKE_SETTLE_MS = 200;
+    private static final long SETTLE_MS = 200;
 
     private int requested = -1;
-    private int target = -1;
+    private int minimum;
     private int beforeWrite = -1;
     private int previousTarget = -1;
-    private long nextFloorWriteAt;
-    private boolean verifyFloor;
-    private boolean brightnessEvent;
+    private long checkAt;
     private boolean settlingAfterWake;
     private int wakeProgress;
-    private long wakeCheckAt;
 
     // 界面读取不确认唤醒后的读数，也不触发写入。
     int requestedProgress(int systemProgress) {
-        return settlingAfterWake || systemProgress == target
-                || systemProgress == beforeWrite || systemProgress == previousTarget
-                ? requested : systemProgress;
+        return settlingAfterWake || isPending(systemProgress) ? requested : systemProgress;
+    }
+
+    private boolean isPending(int systemProgress) {
+        return systemProgress != requested && (systemProgress == beforeWrite || systemProgress == previousTarget);
+    }
+
+    private boolean belowMinimum() {
+        return requested >= 0 && requested < minimum;
+    }
+
+    // Android 17 QPR2 可在用户拖动系统亮度条后忽略当前窗口亮度，直到窗口取消覆盖。
+    // 仅在下限内的外部调节后重新申请，跳过应用回写和窗口自身触发的回调。
+    boolean shouldRenewOverride(int systemProgress) {
+        return belowMinimum() && !settlingAfterWake && systemProgress < minimum
+                && systemProgress != requested && !isPending(systemProgress);
     }
 
     void onScreenOff() {
-        brightnessEvent = false;
-        settlingAfterWake = requested < target;
-        wakeCheckAt = 0;
+        clearPending();
+        settlingAfterWake = belowMinimum();
     }
 
     long nextCheckAt() {
-        if (settlingAfterWake) {
-            return wakeCheckAt;
-        }
-        return verifyFloor ? nextFloorWriteAt : 0;
+        return checkAt;
     }
 
-    // 系统可能合并了回写和下一次点击。即使读数相同，新的亮度事件也能再次触发纠正。
-    void onBrightnessEvent() {
-        brightnessEvent = !settlingAfterWake;
-    }
-
-    // 唤醒时系统亮度范围可能短暂变化。读数稳定前沿用原请求，不改写滑块。
+    // 手动模式只读系统滑块。唤醒时先沿用原请求，等显示范围稳定后再接受新读数。
     int refreshManual(int systemProgress, float minimum, long now) {
+        this.minimum = Math.round(minimum * MAX_PROGRESS);
         if (settlingAfterWake) {
-            if (Math.round(minimum * MAX_PROGRESS) != target) {
-                // 用户修改下限时立即按保留的请求重新计算。
-                return update(requested, systemProgress, minimum, now);
-            }
-            if (wakeCheckAt == 0 || wakeProgress != systemProgress) {
+            if (checkAt == 0 || wakeProgress != systemProgress) {
                 wakeProgress = systemProgress;
-                wakeCheckAt = now + WAKE_SETTLE_MS;
+                checkAt = now + SETTLE_MS;
             }
-            if (now < wakeCheckAt) {
-                return -1;
+            if (now < checkAt) {
+                return requested;
             }
-            settlingAfterWake = false;
-            if (systemProgress == beforeWrite && nextFloorWriteAt > 0) {
-                nextFloorWriteAt = now + FLOOR_WRITE_INTERVAL_MS;
-                verifyFloor = true;
-            }
+        } else if (isPending(systemProgress) && now < checkAt) {
+            return requested;
         }
-        return update(requestedProgress(systemProgress), systemProgress, minimum, now);
+        clearPending();
+        requested = systemProgress;
+        return requested;
     }
 
-    // 返回要写入的滑块进度，-1 表示无需写入。
+    // 应用拖动或智能调节只写入请求值，-1 表示无需写入。下限只作用于窗口。
     int update(int progress, int systemProgress, float minimum, long now) {
-        settlingAfterWake = false;
-        boolean event = brightnessEvent;
-        brightnessEvent = false;
-        requested = progress;
-        int floor = Math.round(minimum * MAX_PROGRESS);
-        int next = Math.max(progress, floor);
-        boolean sameTarget = next == target;
-        boolean unchanged = systemProgress == beforeWrite;
-        boolean pending = systemProgress != target && (unchanged || systemProgress == previousTarget);
-        boolean repeated = pending && unchanged && sameTarget;
-        // 上一次写入尚未生效时反向拖动，即使读数已等于新目标也要覆盖旧写入。
-        if (!repeated) {
-            previousTarget = pending ? target : -1;
-        }
-        target = next;
-        if (target == systemProgress && !pending) {
-            beforeWrite = -1;
-            // 短暂读到下限时仍要完成本次复查，避免漏掉随后提交的点击。
-            verifyFloor = sameTarget && target == floor && now < nextFloorWriteAt;
-            if (!verifyFloor) {
-                nextFloorWriteAt = 0;
+        this.minimum = Math.round(minimum * MAX_PROGRESS);
+        boolean pending = isPending(systemProgress);
+        if (pending && progress == requested) {
+            // 写入未生效时不重复提交。复查后以系统实际接受的进度为准。
+            if (now >= checkAt) {
+                clearPending();
+                requested = systemProgress;
             }
             return -1;
         }
+        int previous = requested;
+        clearPending();
+        requested = progress;
+        if (!pending && progress == systemProgress) {
+            return -1;
+        }
+        // 反向拖回原刻度也要覆盖在途写入，避免最后一次选择丢失。
+        previousTarget = pending ? previous : -1;
         beforeWrite = systemProgress;
-        if (systemProgress >= floor) {
-            verifyFloor = false;
-            nextFloorWriteAt = 0;
-            return repeated ? -1 : target;
-        }
+        checkAt = now + SETTLE_MS;
+        return progress;
+    }
 
-        // 新读数或亮度事件可以触发复查，复查本身最多补写一次。
-        boolean fresh = !repeated || event;
-        if (!fresh && !verifyFloor) {
-            return -1;
+    float windowBrightness() {
+        if (!belowMinimum()) {
+            return WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         }
-        if (sameTarget && now < nextFloorWriteAt) {
-            verifyFloor = true;
-            return -1;
-        }
-        verifyFloor = fresh;
-        nextFloorWriteAt = now + FLOOR_WRITE_INTERVAL_MS;
-        return target;
+        return toLinear((float) minimum / MAX_PROGRESS);
     }
 
     // Android BrightnessUtils 的 HLG 曲线，线性值相对于当前可用亮度范围。
@@ -132,13 +115,13 @@ final class BrightnessFloor {
     }
 
     float opacity(float maxOpacity, boolean intelligent) {
-        if (requested >= target) {
+        if (!belowMinimum()) {
             return 0f;
         }
         if (requested == 0) {
             return maxOpacity;
         }
-        float fraction = toLinear((float) requested / MAX_PROGRESS) / toLinear((float) target / MAX_PROGRESS);
+        float fraction = toLinear((float) requested / MAX_PROGRESS) / toLinear((float) minimum / MAX_PROGRESS);
         if (intelligent) {
             return Math.min(maxOpacity, 1f - (float) Math.sqrt(fraction));
         }
@@ -147,20 +130,15 @@ final class BrightnessFloor {
         return 1f - (float) Math.sqrt(darkest + (1f - darkest) * fraction);
     }
 
-    int release(int systemProgress) {
-        int progress = systemProgress == target && requested < target ? requested : -1;
-        clear();
-        return progress;
+    private void clearPending() {
+        settlingAfterWake = false;
+        beforeWrite = -1;
+        previousTarget = -1;
+        checkAt = 0;
     }
 
     void clear() {
-        settlingAfterWake = false;
+        clearPending();
         requested = -1;
-        target = -1;
-        beforeWrite = -1;
-        previousTarget = -1;
-        nextFloorWriteAt = 0;
-        verifyFloor = false;
-        brightnessEvent = false;
     }
 }

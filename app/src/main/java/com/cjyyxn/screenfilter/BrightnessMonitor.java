@@ -15,12 +15,13 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Display;
 
+import androidx.annotation.VisibleForTesting;
+
 final class BrightnessMonitor implements DisplayManager.DisplayListener {
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable update;
     private boolean running;
-    private boolean brightnessEvent;
     private final DisplayManager.DisplayListener powerListener = new DisplayManager.DisplayListener() {
         @Override
         public void onDisplayChanged(int displayId) {
@@ -85,14 +86,11 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         context.registerReceiver(screenReceiver, screen);
         context.getSystemService(AppOpsManager.class).startWatchingMode(
                 AppOpsManager.OPSTR_WRITE_SETTINGS, context.getPackageName(), permissionObserver);
-        running = true;
-        requestUpdate();
+        startUpdates();
     }
 
     void stop() {
-        running = false;
-        brightnessEvent = false;
-        handler.removeCallbacksAndMessages(null);
+        stopUpdates();
         context.getContentResolver().unregisterContentObserver(settingsObserver);
         DisplayManager displays = context.getSystemService(DisplayManager.class);
         displays.unregisterDisplayListener(this);
@@ -103,11 +101,22 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         context.getSystemService(AppOpsManager.class).stopWatchingMode(permissionObserver);
     }
 
+    @VisibleForTesting
+    void startUpdates() {
+        running = true;
+        requestUpdate();
+    }
+
+    @VisibleForTesting
+    void stopUpdates() {
+        running = false;
+        handler.removeCallbacksAndMessages(null);
+    }
+
     // 熄屏时立即暂停，避免与紧接着的亮度或唤醒事件合并而丢失这次休眠。
     private void onPowerChanged() {
         if (running && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
                 && !DisplayPower.active(context)) {
-            brightnessEvent = false;
             handler.removeCallbacks(update);
             update.run();
         } else {
@@ -133,18 +142,9 @@ final class BrightnessMonitor implements DisplayManager.DisplayListener {
         }
     }
 
-    boolean takeBrightnessEvent() {
-        boolean changed = brightnessEvent;
-        brightnessEvent = false;
-        return changed;
-    }
-
     @Override
     public void onDisplayChanged(int displayId) {
         if (running && displayId == Display.DEFAULT_DISPLAY) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                brightnessEvent = true;
-            }
             requestUpdate();
         }
     }

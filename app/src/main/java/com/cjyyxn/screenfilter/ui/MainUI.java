@@ -99,7 +99,7 @@ public class MainUI {
                 (sb) -> sb.setProgress((int) (AppConfig.getLowLightThreshold() + 0.5f))
         );
         combinationControl.addSeekBarControl(
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN ? "最低系统亮度" : "最低硬件亮度", 0, 100,
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN ? "最低窗口亮度" : "最低硬件亮度", 0, 100,
                 (P) -> String.format("%.0f %%", AppConfig.getMinHardwareBrightness() * 100),
                 (sb, P, fromUser) -> {
                     if (fromUser) {
@@ -180,7 +180,8 @@ public class MainUI {
     private void update() {
         combinationControl.update();
         tv_main_light.setText(String.format("当前环境光照: %.1f lux", GlobalStatus.light));
-        tv_main_brightness.setText(String.format("当前屏幕亮度: %.1f %%", GlobalStatus.getDisplayedBrightness() * 100));
+        String label = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN ? "当前亮度设置" : "当前屏幕亮度";
+        tv_main_brightness.setText(String.format("%s: %.1f %%", label, GlobalStatus.getDisplayedBrightness() * 100));
     }
 
 }

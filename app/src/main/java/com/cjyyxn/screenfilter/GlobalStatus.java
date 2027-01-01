@@ -50,7 +50,7 @@ public class GlobalStatus {
             return;
         }
         brightnessManager.stop();
-        service.releaseMinimumBrightness(service.isReady());
+        service.clearBrightnessRequest();
         filterViewManager.dispose();
         brightnessManager = null;
         filterViewManager = null;
@@ -75,10 +75,6 @@ public class GlobalStatus {
         }
     }
 
-    static void onBrightnessEvent() {
-        appAccessibilityService.onBrightnessEvent();
-    }
-
     static long nextBrightnessCheckAt() {
         return appAccessibilityService.nextBrightnessCheckAt();
     }
@@ -88,8 +84,7 @@ public class GlobalStatus {
         appAccessibilityService.setLightSensorActive(active);
         boolean ready = isReady();
         if (!ready) {
-            // 写入权限被撤销后，丢弃旧请求，不能再尝试恢复系统亮度。
-            appAccessibilityService.releaseMinimumBrightness(false);
+            appAccessibilityService.clearBrightnessRequest();
         } else if (!active) {
             appAccessibilityService.onScreenOff();
         }
@@ -149,14 +144,10 @@ public class GlobalStatus {
     }
 
     public static void closeFilter() {
-        closeFilter(true);
-    }
-
-    static void closeFilter(boolean restoreBrightness) {
         if (!isAccessibility()) {
             return;
         }
-        appAccessibilityService.releaseMinimumBrightness(restoreBrightness && appAccessibilityService.isReady());
+        appAccessibilityService.clearBrightnessRequest();
         filterViewManager.close();
     }
 
@@ -218,6 +209,12 @@ public class GlobalStatus {
         }
     }
 
+    static void renewWindowBrightness() {
+        if (filterViewManager != null) {
+            filterViewManager.renewWindowBrightness();
+        }
+    }
+
 
     /**
      * 获取系统亮度条对应的亮度
@@ -242,7 +239,7 @@ public class GlobalStatus {
         }
     }
 
-    // 系统亮度被托到硬件下限时，保留用户要求的较低亮度。
+    // 系统写入尚未生效时保留用户刚刚选择的进度。
     public static int getRequestedBrightnessProgress() {
         return isReady() ? appAccessibilityService.getRequestedBrightnessProgress() : 0;
     }
@@ -298,18 +295,21 @@ public class GlobalStatus {
 
     // 主界面显示滑块百分比，调试界面用 getBrightness() 估算实际亮度。
     public static float getDisplayedBrightness() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
-                && (getFilterOpacity() < 0 || filterViewManager.followsSystemBrightness())) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             return getRequestedBrightness();
         }
         return getBrightness();
     }
 
-    // Android 17 起，系统设置已包含滑块下限，窗口不能再用滑块百分比覆盖它。
+    // Android 17 起仅在低于下限时覆盖窗口亮度，滑块始终表示请求值。
     public static void setSliderBrightness(float brightness) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && isReady()) {
-            // 打开窗口的任务可能仍在排队，由主线程执行更新时判断窗口是否已打开。
-            filterViewManager.followSystemBrightness();
+            float windowBrightness = appAccessibilityService.getSliderWindowBrightness();
+            if (windowBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                filterViewManager.followSystemBrightness();
+            } else {
+                filterViewManager.setHardwareBrightness(windowBrightness);
+            }
             filterViewManager.setAlpha(appAccessibilityService.getSliderOpacity());
         } else {
             setBrightness(sliderToLinear(brightness));
@@ -317,7 +317,7 @@ public class GlobalStatus {
     }
 
     static void animateSliderBrightness() {
-        animateBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+        animateBrightness(appAccessibilityService.getSliderWindowBrightness(),
                 appAccessibilityService.getSliderOpacity());
     }
 

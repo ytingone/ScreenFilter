@@ -95,13 +95,9 @@ public class BrightnessManager {
     }
 
     private void update() {
-        boolean brightnessEvent = monitor.takeBrightnessEvent();
         if (!GlobalStatus.refreshFilterState() || !AppConfig.isFilterOpenMode()) {
             smoother.clear();
         } else if (!AppConfig.isTempControlMode()) {
-            if (brightnessEvent) {
-                GlobalStatus.onBrightnessEvent();
-            }
             boolean smoothing = updateBrightness();
             long nextCheckAt = GlobalStatus.nextBrightnessCheckAt();
             if (nextCheckAt > 0) {
@@ -120,7 +116,7 @@ public class BrightnessManager {
         if (light > AppConfig.getHighLightThreshold()) {
             // 先交给系统，避免智能调节在进入阳光模式时写入中间亮度。
             smoother.clear();
-            GlobalStatus.closeFilter(false);
+            GlobalStatus.closeFilter();
             openSystemAutoBrightnessMode();
             if (intelligent && GlobalStatus.getSystemBrightness() < 1f) {
                 GlobalStatus.setSystemBrightnessProgressByBrightness(1f);

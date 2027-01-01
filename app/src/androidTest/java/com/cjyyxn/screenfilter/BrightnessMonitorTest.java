@@ -13,7 +13,9 @@ import org.junit.runner.RunWith;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -24,35 +26,34 @@ public class BrightnessMonitorTest {
 
     @Test
     @SdkSuppress(minSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
-    public void coalescedBrightnessEventsDoNotMarkTheScheduledCheckAsInput() throws InterruptedException {
+    public void coalescedBrightnessEventsStillAllowOneScheduledCheck() throws InterruptedException {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        CountDownLatch immediate = new CountDownLatch(1);
+        AtomicInteger updates = new AtomicInteger();
         CountDownLatch settled = new CountDownLatch(1);
         monitor = new BrightnessMonitor(instrumentation.getTargetContext(), () -> {
-            if (monitor.takeBrightnessEvent()) {
-                immediate.countDown();
+            if (updates.incrementAndGet() == 1) {
                 monitor.checkLater();
-            } else if (immediate.getCount() == 0) {
+            } else {
                 settled.countDown();
             }
         });
 
         instrumentation.runOnMainSync(() -> {
-            monitor.start();
+            // 只注入本测试的事件，避免真实亮度变化取代延迟检查。
+            monitor.startUpdates();
             monitor.onDisplayChanged(Display.DEFAULT_DISPLAY);
             monitor.onDisplayChanged(Display.DEFAULT_DISPLAY);
             monitor.requestUpdate();
         });
         try {
-            assertTrue(immediate.await(2, TimeUnit.SECONDS));
             assertTrue(settled.await(2, TimeUnit.SECONDS));
         } finally {
             instrumentation.runOnMainSync(() -> {
                 monitor.onDisplayChanged(Display.DEFAULT_DISPLAY);
-                monitor.stop();
+                monitor.stopUpdates();
             });
         }
-        assertFalse(monitor.takeBrightnessEvent());
+        assertEquals(2, updates.get());
     }
 
     @Test

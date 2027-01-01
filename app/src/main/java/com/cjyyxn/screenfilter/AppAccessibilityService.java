@@ -137,8 +137,8 @@ public class AppAccessibilityService extends AccessibilityService {
         return brightnessFloor.opacity(AppConfig.getMaxFilterOpacity(), AppConfig.isIntelligentBrightnessOpenMode());
     }
 
-    synchronized void onBrightnessEvent() {
-        brightnessFloor.onBrightnessEvent();
+    synchronized float getSliderWindowBrightness() {
+        return brightnessFloor.windowBrightness();
     }
 
     synchronized void onScreenOff() {
@@ -158,24 +158,8 @@ public class AppAccessibilityService extends AccessibilityService {
         return getSystemBrightnessProgress();
     }
 
-    synchronized void releaseMinimumBrightness(boolean restoreBrightness) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            if (!restoreBrightness) {
-                brightnessFloor.clear();
-                return;
-            }
-            int progress = brightnessFloor.release(getSystemBrightnessProgress());
-            if (progress >= 0) {
-                // 截屏时滤镜开关仍然开启，恢复滑块时不能再次套用硬件下限。
-                writeSliderProgress(progress);
-            }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    private void writeSliderProgress(int progress) {
-        getSystemService(DisplayManager.class).setBrightness(Display.DEFAULT_DISPLAY,
-                (float) progress / AppConfig.STEPS_PER_PERCENT, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
+    synchronized void clearBrightnessRequest() {
+        brightnessFloor.clear();
     }
 
     private boolean isFilteringActive() {
@@ -183,25 +167,22 @@ public class AppAccessibilityService extends AccessibilityService {
                 (Float.isNaN(filteredLight()) || filteredLight() <= AppConfig.getHighLightThreshold());
     }
 
-    // 手动模式按本次读数维护硬件下限，避免把之前采样的亮度写回系统。
+    private void renewOverrideIfNeeded(int systemProgress) {
+        if (brightnessFloor.shouldRenewOverride(systemProgress)) {
+            GlobalStatus.renewWindowBrightness();
+        }
+    }
+
+    // 快捷设置的进度仅用于计算窗口亮度和滤镜不透明度。
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
     synchronized int refreshManualBrightnessProgress() {
         int systemProgress = getSystemBrightnessProgress();
-        // 读数期间可能已开始关闭滤镜。由关闭流程决定是否恢复，不能把保存的请求直接写回。
         if (AppConfig.isTempControlMode() || !isFilteringActive()) {
             return systemProgress;
         }
-        int target = brightnessFloor.refreshManual(systemProgress, AppConfig.getMinHardwareBrightness(),
+        renewOverrideIfNeeded(systemProgress);
+        return brightnessFloor.refreshManual(systemProgress, AppConfig.getMinHardwareBrightness(),
                 SystemClock.uptimeMillis());
-        writeTargetIfNeeded(target);
-        return brightnessFloor.requestedProgress(systemProgress);
-    }
-
-    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    private void writeTargetIfNeeded(int target) {
-        if (target >= 0) {
-            writeSliderProgress(target);
-        }
     }
 
     /**
@@ -212,14 +193,18 @@ public class AppAccessibilityService extends AccessibilityService {
                 Math.max(AppConfig.MIN_SCREEN_BRIGHTNESS, progress));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             int systemProgress = getSystemBrightnessProgress();
+            int target;
             if (isFilteringActive()) {
-                writeTargetIfNeeded(brightnessFloor.update(p, systemProgress, AppConfig.getMinHardwareBrightness(),
-                        SystemClock.uptimeMillis()));
+                renewOverrideIfNeeded(systemProgress);
+                target = brightnessFloor.update(p, systemProgress, AppConfig.getMinHardwareBrightness(),
+                        SystemClock.uptimeMillis());
             } else {
                 brightnessFloor.clear();
-                if (p != systemProgress) {
-                    writeSliderProgress(p);
-                }
+                target = p == systemProgress ? -1 : p;
+            }
+            if (target >= 0) {
+                getSystemService(DisplayManager.class).setBrightness(Display.DEFAULT_DISPLAY,
+                        (float) target / AppConfig.STEPS_PER_PERCENT, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
             }
             return;
         }

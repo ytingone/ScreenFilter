@@ -10,17 +10,18 @@ public class BrightnessSmootherTest {
     private final BrightnessSmoother smoother = new BrightnessSmoother(true);
 
     @Test
-    public void overlayOnlyStepsDoNotTreatTheirOwnRoundedRequestsAsUserInput() {
+    public void belowMinimumStepsDoNotTreatTheirOwnRoundedRequestsAsUserInput() {
         BrightnessFloor floor = new BrightnessFloor();
-        floor.update(0, 500, 0.5f, 0);
+        floor.refreshManual(0, 0.5f, 0);
         smoother.reset(0f);
 
         assertTrue(smoother.step(0f, 0.08f, 0.01f, 0.01f));
         assertEquals(0.04f, smoother.brightness(), 0.00001f);
         assertEquals(0.346f, smoother.slider(), 0f);
-        assertEquals(-1, floor.update(346, 500, 0.5f, 0));
+        assertEquals(346, floor.update(346, 0, 0.5f, 0));
+        assertEquals(1f / 12f, floor.windowBrightness(), 0.00001f);
 
-        assertTrue(smoother.step(floor.requestedProgress(500) / 1000f, 0.08f, 0.01f, 0.01f));
+        assertTrue(smoother.step(floor.requestedProgress(346) / 1000f, 0.08f, 0.01f, 0.01f));
         assertEquals(0.06f, smoother.brightness(), 0.00001f);
         assertEquals(0.424f, smoother.slider(), 0f);
     }
@@ -75,8 +76,11 @@ public class BrightnessSmootherTest {
         BrightnessFloor floor = new BrightnessFloor();
         smoother.reset(0.1f);
         for (int step = 0; step < 20; step++) {
+            int previous = Math.round(smoother.slider() * 1000);
             boolean more = smoother.step(smoother.slider(), 0f, 0f, 0f);
-            assertEquals(-1, floor.update(Math.round(smoother.slider() * 1000), 500, 0.5f, 0));
+            int progress = Math.round(smoother.slider() * 1000);
+            assertEquals(progress, floor.update(progress, previous, 0.5f, step * 200L));
+            assertEquals(1f / 12f, floor.windowBrightness(), 0.00001f);
             assertEquals(0.8f, floor.opacity(0.8f, true), 0f);
             if (!more) {
                 assertEquals(0f, smoother.slider(), 0f);
