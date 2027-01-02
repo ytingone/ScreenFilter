@@ -111,7 +111,7 @@ public class MainUI {
                 (sb) -> sb.setProgress((int) (AppConfig.getMinHardwareBrightness() * 100 + 0.5f))
         );
         combinationControl.addSeekBarControl(
-                "最高滤镜\n不透明度", 60, 100,
+                "最高滤镜\n不透明度", 60, AppConfig.MAX_FILTER_OPACITY_PERCENT,
                 (P) -> String.format("%.0f %%", AppConfig.getMaxFilterOpacity() * 100),
                 (sb, P, fromUser) -> {
                     if (fromUser) {

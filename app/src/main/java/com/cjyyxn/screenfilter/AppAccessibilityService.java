@@ -21,6 +21,7 @@ import androidx.annotation.RequiresApi;
 public class AppAccessibilityService extends AccessibilityService {
 
     private final BrightnessFloor brightnessFloor = new BrightnessFloor();
+    private int lastSystemProgress;
     private SensorEventListener lightSensorListener;
     private final AmbientLightHistory lightHistory = new AmbientLightHistory();
     private final Handler lightHandler = new Handler(Looper.getMainLooper());
@@ -117,11 +118,10 @@ public class AppAccessibilityService extends AccessibilityService {
     /**
      * 获取系统亮度条的 progress
      */
-    public int getSystemBrightnessProgress() {
+    public synchronized int getSystemBrightnessProgress() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            float percent = getSystemService(DisplayManager.class).getBrightness(
-                    Display.DEFAULT_DISPLAY, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
-            return Math.round(percent * AppConfig.STEPS_PER_PERCENT);
+            readPercentageProgress();
+            return lastSystemProgress;
         }
         int getVal = 0;
         try {
@@ -131,6 +131,18 @@ public class AppAccessibilityService extends AccessibilityService {
         }
 
         return getVal;
+    }
+
+    // 缓存只用于界面显示。控制逻辑必须等到系统返回有效读数。
+    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
+    private int readPercentageProgress() {
+        float percent = getSystemService(DisplayManager.class).getBrightness(
+                Display.DEFAULT_DISPLAY, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
+        int progress = BrightnessFloor.progressFromPercent(percent);
+        if (progress >= 0) {
+            lastSystemProgress = progress;
+        }
+        return progress;
     }
 
     synchronized float getSliderOpacity() {
@@ -153,7 +165,8 @@ public class AppAccessibilityService extends AccessibilityService {
 
     public synchronized int getRequestedBrightnessProgress() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && AppConfig.isFilterOpenMode()) {
-            return brightnessFloor.requestedProgress(getSystemBrightnessProgress());
+            int progress = brightnessFloor.requestedProgress(readPercentageProgress());
+            return progress < 0 ? lastSystemProgress : progress;
         }
         return getSystemBrightnessProgress();
     }
@@ -173,12 +186,15 @@ public class AppAccessibilityService extends AccessibilityService {
         }
     }
 
-    // 快捷设置的进度仅用于计算窗口亮度和滤镜不透明度。
+    // 无效读数不确认在途写入，也不改变唤醒状态或触发窗口重新申请。
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    synchronized int refreshManualBrightnessProgress() {
-        int systemProgress = getSystemBrightnessProgress();
-        if (AppConfig.isTempControlMode() || !isFilteringActive()) {
+    synchronized int refreshBrightnessProgress(boolean intelligent) {
+        int systemProgress = readPercentageProgress();
+        if (systemProgress < 0 || AppConfig.isTempControlMode() || !isFilteringActive()) {
             return systemProgress;
+        }
+        if (intelligent) {
+            return brightnessFloor.requestedProgress(systemProgress);
         }
         renewOverrideIfNeeded(systemProgress);
         return brightnessFloor.refreshManual(systemProgress, AppConfig.getMinHardwareBrightness(),
@@ -188,11 +204,18 @@ public class AppAccessibilityService extends AccessibilityService {
     /**
      * 设置系统亮度条
      */
-    public synchronized void setSystemBrightnessProgress(int progress) {
+    public void setSystemBrightnessProgress(int progress) {
+        trySetSystemBrightnessProgress(progress);
+    }
+
+    private synchronized boolean trySetSystemBrightnessProgress(int progress) {
         int p = Math.min(AppConfig.SETTING_SCREEN_BRIGHTNESS,
                 Math.max(AppConfig.MIN_SCREEN_BRIGHTNESS, progress));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            int systemProgress = getSystemBrightnessProgress();
+            int systemProgress = readPercentageProgress();
+            if (systemProgress < 0) {
+                return false;
+            }
             int target;
             if (isFilteringActive()) {
                 renewOverrideIfNeeded(systemProgress);
@@ -206,11 +229,12 @@ public class AppAccessibilityService extends AccessibilityService {
                 getSystemService(DisplayManager.class).setBrightness(Display.DEFAULT_DISPLAY,
                         (float) target / AppConfig.STEPS_PER_PERCENT, DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE);
             }
-            return;
+            return true;
         }
         if (getSystemBrightnessProgress() != p) {
             Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, p);
         }
+        return true;
     }
 
     /**
@@ -225,10 +249,13 @@ public class AppAccessibilityService extends AccessibilityService {
      * 通过系统亮度条对应的亮度，设置系统亮度条
      */
     public void setSystemBrightnessProgressByBrightness(float brightness) {
+        trySetSystemBrightness(brightness);
+    }
 
+    boolean trySetSystemBrightness(float brightness) {
         float b = Math.min(1f, Math.max(0f, brightness));
         int bv = (int) (b * AppConfig.SETTING_SCREEN_BRIGHTNESS + 0.5f);
-        setSystemBrightnessProgress(bv);
+        return trySetSystemBrightnessProgress(bv);
     }
 
     public boolean isReady() {

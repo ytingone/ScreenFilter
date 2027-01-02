@@ -10,6 +10,38 @@ public class BrightnessFloorTest {
     private final BrightnessFloor floor = new BrightnessFloor();
 
     @Test
+    public void percentageMustBeValidBeforeRounding() {
+        for (float percent : new float[]{-1f, -0.01f, 100.01f, Float.NaN,
+                Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            assertEquals(-1, BrightnessFloor.progressFromPercent(percent));
+        }
+        assertEquals(0, BrightnessFloor.progressFromPercent(0f));
+        assertEquals(50, BrightnessFloor.progressFromPercent(5.04f));
+        assertEquals(51, BrightnessFloor.progressFromPercent(5.06f));
+        assertEquals(1000, BrightnessFloor.progressFromPercent(100f));
+    }
+
+    @Test
+    public void unavailableReadingKeepsTheLastRequestEvenDuringReversal() {
+        floor.refreshManual(50, 0.5f, 0);
+        assertEquals(50, floor.requestedProgress(-1));
+        floor.update(300, 50, 0.5f, 10);
+        floor.update(100, 50, 0.5f, 20);
+        assertEquals(100, floor.requestedProgress(-1));
+        assertEquals(220, floor.nextCheckAt());
+        assertEquals(100, floor.requestedProgress(300));
+    }
+
+    @Test
+    public void zeroSliderCannotMakeTheFilterFullyOpaque() {
+        floor.refreshManual(0, 0.5f, 0);
+        for (boolean intelligent : new boolean[]{false, true}) {
+            assertEquals(0.99f, floor.opacity(1f, intelligent), 0f);
+            assertEquals(0.9f, floor.opacity(0.9f, intelligent), 0f);
+        }
+    }
+
+    @Test
     public void quickSettingsChangeBelowMinimumRenewsOverrideOnceWithoutClearingOpacity() {
         floor.refreshManual(250, 0.5f, 0);
         assertTrue(floor.shouldRenewOverride(100));

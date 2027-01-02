@@ -52,7 +52,7 @@ public class DebugActivity extends AppCompatActivity {
                 (P) -> GlobalStatus.setBrightness(((float) P) * (1f / 100f))
         );
         addSeekBarControl(
-                "滤镜不透明度", 0, 100,
+                "滤镜不透明度", 0, AppConfig.MAX_FILTER_OPACITY_PERCENT,
                 (P) -> String.format("%d %%", P),
                 (P) -> GlobalStatus.setFilterOpacity(((float) P) * (1f / 100f))
         );

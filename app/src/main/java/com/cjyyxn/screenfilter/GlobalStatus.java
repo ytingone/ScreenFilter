@@ -13,7 +13,6 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.WindowManager;
 
-import androidx.annotation.RequiresApi;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.MutableLiveData;
 
@@ -248,10 +247,15 @@ public class GlobalStatus {
         return (float) getRequestedBrightnessProgress() / AppConfig.SETTING_SCREEN_BRIGHTNESS;
     }
 
-    @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    static float refreshManualBrightness() {
-        return isReady() ? (float) appAccessibilityService.refreshManualBrightnessProgress()
-                / AppConfig.SETTING_SCREEN_BRIGHTNESS : 0f;
+    static float refreshBrightness(boolean intelligent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) {
+            return getRequestedBrightness();
+        }
+        if (!isReady()) {
+            return Float.NaN;
+        }
+        int progress = appAccessibilityService.refreshBrightnessProgress(intelligent);
+        return progress < 0 ? Float.NaN : (float) progress / AppConfig.SETTING_SCREEN_BRIGHTNESS;
     }
 
     static float sliderToLinear(float slider) {
@@ -276,9 +280,11 @@ public class GlobalStatus {
      * @param brightness [0,1]
      */
     public static void setSystemBrightnessProgressByBrightness(float brightness) {
-        if (isReady()) {
-            appAccessibilityService.setSystemBrightnessProgressByBrightness(brightness);
-        }
+        trySetSystemBrightness(brightness);
+    }
+
+    static boolean trySetSystemBrightness(float brightness) {
+        return isReady() && appAccessibilityService.trySetSystemBrightness(brightness);
     }
 
     /**

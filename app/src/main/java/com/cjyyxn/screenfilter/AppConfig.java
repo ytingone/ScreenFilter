@@ -20,6 +20,8 @@ public class AppConfig {
      * 手机屏幕的最大亮度，单位为 nit
      */
     public static final float MAX_SCREEN_LIGHT = 500f;
+    public static final int MAX_FILTER_OPACITY_PERCENT = 99;
+    static final float MAX_FILTER_OPACITY = MAX_FILTER_OPACITY_PERCENT / 100f;
 
     // Android 17 起用系统亮度百分比，每格 0.1%。旧版沿用系统设置的整数范围。
     static final int STEPS_PER_PERCENT = 10;
@@ -133,7 +135,7 @@ public class AppConfig {
     }
 
     public static void setMaxFilterOpacity(float mfo) {
-        maxFilterOpacity = mfo;
+        maxFilterOpacity = Math.min(mfo, MAX_FILTER_OPACITY);
         editor.putFloat("maxFilterOpacity", maxFilterOpacity);
         applyBrightnessSettings();
     }
@@ -282,7 +284,8 @@ public class AppConfig {
 
         highLightThreshold = shared.getFloat("highLightThreshold", default_highLightThreshold);
         lowLightThreshold = shared.getFloat("lowLightThreshold", default_lowLightThreshold);
-        maxFilterOpacity = shared.getFloat("maxFilterOpacity", default_maxFilterOpacity);
+        maxFilterOpacity = Math.min(shared.getFloat("maxFilterOpacity", default_maxFilterOpacity),
+                MAX_FILTER_OPACITY);
         minHardwareBrightness = shared.getFloat("minHardwareBrightness", default_minHardwareBrightness);
         brightnessAdjustmentIncreaseTolerance = shared.getFloat("brightnessAdjustmentIncreaseTolerance", default_brightnessAdjustmentIncreaseTolerance);
         brightnessAdjustmentDecreaseTolerance = shared.getFloat("brightnessAdjustmentDecreaseTolerance", default_brightnessAdjustmentDecreaseTolerance);

@@ -104,6 +104,27 @@ public class BrightnessPointActivity extends AppCompatActivity {
         seriesFormat.getVertexPaint().setStrokeWidth(5 * density);
 
         plot.addSeries(series, seriesFormat);
+
+        XYSeries extension = curveExtension(bpl, AppConfig.getHighLightThreshold());
+        if (extension != null) {
+            // 只延长曲线，不在阈值处绘制可编辑点或标签。
+            LineAndPointFormatter line = new LineAndPointFormatter(null, null, null, null);
+            line.setLinePaint(seriesFormat.getLinePaint());
+            plot.addSeries(extension, line);
+        }
+    }
+
+    static XYSeries curveExtension(List<float[]> points, float highThreshold) {
+        if (points.isEmpty()) {
+            return null;
+        }
+        float[] last = points.get(points.size() - 1);
+        if (last[0] >= highThreshold) {
+            return null;
+        }
+        float percent = last[1] * 100f;
+        return new SimpleXYSeries(SimpleXYSeries.ArrayFormat.XY_VALS_INTERLEAVED, "",
+                last[0], percent, highThreshold, percent);
     }
 
     private void updatePlot() {

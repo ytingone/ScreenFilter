@@ -14,8 +14,8 @@ The API 37 cutoff is a compatibility choice. Android 16 and earlier keep
 integer settings (assumed maximum 128 on detected MIUI, 255 otherwise),
 a linear minimum and a window brightness override.
 
-**Existing settings keep their numeric value.** A 50% minimum still means
-that filtering begins below the 50% slider position. Check the actual OLED
+**The saved minimum stays unchanged.** A 50% minimum still means that
+filtering begins below the 50% slider position. Check the actual OLED
 dimming threshold again on the device. Android can [adjust a write][write]
 or limit a window override.
 
@@ -27,10 +27,26 @@ integer still read 179, corrupting the app's range estimate. Serializing
 app work cannot make the two reads atomic. Using the percentage alone
 eliminates that calibration.
 
-[AppAccessibilityService][service] rounds percentages to 0.1 percentage
-points (progress 0–1000). Writes require permission to modify system
-settings. [`SCREEN_BRIGHTNESS_MODE`][mode] separately controls automatic
-brightness.
+[AppAccessibilityService][service] accepts finite percentages from 0% through
+100% and rounds them to 0.1 percentage points (progress 0–1000). Android
+can [return −1 when brightness information is unavailable][unavailable].
+ScreenFilter rejects invalid readings before rounding. They cannot confirm
+a pending write, settle a wake reading, renew an override or trigger a
+slider write. The UI can keep showing the last request or reading.
+
+After an invalid reading, the active controller keeps the previous window
+target and checks again after 200 ms. Each consecutive failed update doubles
+the delay up to 5 seconds, including failures just before a write. A new
+event triggers an immediate check. A successful update or deactivating
+the filter resets the delay. Wake settling, pending writes and smoothing
+keep their normal timing when readings are valid.
+
+A drag during an outage cannot write a new slider value. The app does
+not queue that selection for later.
+At startup it waits for a valid reading before applying a floor. Power,
+permission and sunlight handoffs still apply. Writes require permission to
+modify system settings. [`SCREEN_BRIGHTNESS_MODE`][mode] separately controls
+automatic brightness.
 
 ## What the two sliders mean
 
@@ -77,12 +93,13 @@ can therefore go undetected.
 
 The [brightness event][event] delivers a [display ID][callback] without a
 writer identity. Several events can share a read. After an app write,
-ScreenFilter remembers the old reading and the immediately preceding target
-for up to 200 ms of manual control. This keeps delayed readings from undoing
+ScreenFilter gives the old reading and the immediately preceding target
+a 200 ms grace period in manual mode. This keeps delayed readings from undoing
 a drag. Reversing a drag while a write is pending can send the original
 position again to supersede the pending write. A different reading takes
-effect immediately. A scheduled read accepts the system value if the
-write remains unconfirmed. There are no minimum corrections or retries.
+effect immediately. The first valid read at or after the deadline accepts
+the system value if the write remains unconfirmed. There are no minimum
+corrections or write retries.
 
 ## When control changes hands
 
@@ -94,12 +111,12 @@ Other updates coalesce on the main thread. Older Android versions report
 level changes through the legacy brightness setting.
 
 When waking from screen off or always-on display with a **manual request
-below the minimum**, ScreenFilter immediately reapplies the saved opacity.
-It waits for 200 ms of unchanged slider readings before accepting the
-observed value. The first reading starts the interval. Each distinct reading
-restarts it, and a scheduled check reads the slider even if Android sends
-no further events. A direct app selection or a change to the minimum
-applies immediately.
+below the minimum**, ScreenFilter reapplies the saved opacity on the first
+valid reading. It waits for 200 ms of unchanged slider readings before
+accepting the observed value. Each distinct valid reading restarts the
+interval. A scheduled check reads the slider even if Android sends no
+further events. With a valid reading, a direct app selection or a change
+to the minimum applies immediately.
 Quick Settings changes during wake can therefore take 200 ms to take effect.
 
 [BrightnessManager][manager] checks power and permission through
@@ -127,6 +144,13 @@ Intelligent control reacts to filtered changes. Below the low threshold a
 zero request stays at zero in intelligent mode. In manual mode zero already
 gives maximum opacity with any positive minimum.
 
+Raising the high threshold leaves saved curve points in place. If the curve
+ends before the threshold, its final brightness holds through the threshold
+itself. For example, a curve ending at 75% linear brightness at 5,000 lux
+still targets 75% at 6,000 lux when the threshold is 6,000 lux. Sunlight
+mode begins strictly above that value. The [curve editor][editor] draws
+the horizontal extension without adding a marker or a saved point.
+
 ## Overlay and intelligent control
 
 For Android 17 calculations, ScreenFilter models a slider fraction $p$ as a
@@ -145,6 +169,11 @@ For example, 50% on the slider maps to $1/12$ of the modeled range. Android
 specifies a perceptual mapping to the current range. The exact curve and
 the squared transmission below are modeling assumptions. The debug estimate
 uses a 500-nit reference. Measuring luminance or flicker requires hardware.
+
+The overlay caps opacity at **99%** on all Android versions, including
+previews and animated frames. A saved 100% limit takes effect as 99%
+without rewriting the preference. The default remains 90%. The cap prevents
+full opacity but cannot guarantee readability on a particular panel.
 
 At or above the minimum, target opacity is zero. Below a positive minimum
 $m$, let $q=G(p)/G(m)$ and let $a$ be maximum opacity.
@@ -193,7 +222,10 @@ Animation frames never write the system slider.
 ## Verification
 
 Run `./gradlew --max-workers=2 :app:testDebugUnitTest`. [Floor tests][ft]
-cover slider mapping, overrides, delayed writes, reversals and wake.
+cover invalid percentages, slider mapping, the opacity limit, overrides,
+delayed writes, reversals and wake. [Manager tests][ct] check the retry
+delays, interpolation and the sunlight boundary. [Editor tests][et]
+check where the extension appears and that saved points stay unchanged.
 [Smoothing tests][st] exercise rounded requests, user changes, the opacity
 cap and zero tolerance. [Transition][tt], [light history][lt] and [display
 power][pt] tests cover interpolation, noisy light and sleep.
@@ -227,6 +259,7 @@ With the filter **enabled**, also check these interactions on a device.
 [controller]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-qpr2-release/services/core/java/com/android/server/display/brightness/DisplayBrightnessController.java#764
 [window]: https://developer.android.com/reference/android/view/WindowManager.LayoutParams#screenBrightness
 [display-service]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/core/java/com/android/server/display/DisplayManagerService.java#4564
+[unavailable]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/core/java/com/android/server/display/DisplayManagerService.java#6157
 [root-window]: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/core/java/com/android/server/wm/RootWindowContainer.java#943
 [percentage]: https://developer.android.com/reference/android/hardware/display/DisplayManager#BRIGHTNESS_UNIT_PERCENTAGE
 [write]: <https://developer.android.com/reference/android/hardware/display/DisplayManager#setBrightness(int,%20float,%20int)>
@@ -240,10 +273,13 @@ With the filter **enabled**, also check these interactions on a device.
 [monitor]: ../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessMonitor.java
 [status]: ../../app/src/main/java/com/cjyyxn/screenfilter/GlobalStatus.java
 [manager]: ../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessManager.java
+[editor]: ../../app/src/main/java/com/cjyyxn/screenfilter/ui/BrightnessPointActivity.java
 [light]: ../../app/src/main/java/com/cjyyxn/screenfilter/AmbientLightHistory.java
 [smoother]: ../../app/src/main/java/com/cjyyxn/screenfilter/BrightnessSmoother.java
 [view]: ../../app/src/main/java/com/cjyyxn/screenfilter/FilterViewManager.java
 [ft]: ../../app/src/test/java/com/cjyyxn/screenfilter/BrightnessFloorTest.java
+[ct]: ../../app/src/test/java/com/cjyyxn/screenfilter/BrightnessManagerTest.java
+[et]: ../../app/src/test/java/com/cjyyxn/screenfilter/ui/BrightnessPointActivityTest.java
 [st]: ../../app/src/test/java/com/cjyyxn/screenfilter/BrightnessSmootherTest.java
 [tt]: ../../app/src/test/java/com/cjyyxn/screenfilter/BrightnessTransitionTest.java
 [lt]: ../../app/src/test/java/com/cjyyxn/screenfilter/AmbientLightHistoryTest.java

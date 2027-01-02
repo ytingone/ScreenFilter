@@ -15,9 +15,13 @@ final class BrightnessFloor {
     private boolean settlingAfterWake;
     private int wakeProgress;
 
+    static int progressFromPercent(float percent) {
+        return percent >= 0f && percent <= 100f ? Math.round(percent * AppConfig.STEPS_PER_PERCENT) : -1;
+    }
+
     // 界面读取不确认唤醒后的读数，也不触发写入。
     int requestedProgress(int systemProgress) {
-        return settlingAfterWake || isPending(systemProgress) ? requested : systemProgress;
+        return systemProgress < 0 || settlingAfterWake || isPending(systemProgress) ? requested : systemProgress;
     }
 
     private boolean isPending(int systemProgress) {
@@ -118,6 +122,7 @@ final class BrightnessFloor {
         if (!belowMinimum()) {
             return 0f;
         }
+        maxOpacity = Math.min(maxOpacity, AppConfig.MAX_FILTER_OPACITY);
         if (requested == 0) {
             return maxOpacity;
         }

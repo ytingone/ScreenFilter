@@ -117,11 +117,12 @@ public class FilterViewManager {
     public void setAlpha(float alpha) {
         mainHandler.post(() -> {
             animator.cancel();
-            applyAlpha(Math.min(1f, Math.max(0f, alpha)));
+            applyAlpha(alpha);
         });
     }
 
     private void applyAlpha(float value) {
+        value = Math.min(AppConfig.MAX_FILTER_OPACITY, Math.max(0f, value));
         if (isOpen && alpha != value) {
             filterView.setAlpha(value);
             alpha = value;
